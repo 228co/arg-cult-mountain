@@ -91,18 +91,15 @@ export const useGameStore = create<GameState>()(
         const state = get();
         const result = findResult(trimmed);
 
-        // 构建增量更新
         const updates: Partial<GameState> = {
           searchedCount: state.searchedCount + 1,
           currentResult: trimmed,
         };
 
-        // 去重加入搜索历史
         if (!state.searchHistory.includes(trimmed)) {
           updates.searchHistory = [...state.searchHistory, trimmed];
         }
 
-        // 合并已有 unlockedKeywords，后续可能追加
         let newUnlocked = [...state.unlockedKeywords];
 
         if (result) {
@@ -112,30 +109,41 @@ export const useGameStore = create<GameState>()(
             result.requiresPassword &&
             !state.decryptedFiles.includes(result.keyword);
 
-          // 无论是否有阻碍，关键词本身先解锁（UI 层可通过结果判断是否需要登录/密码）
           if (!newUnlocked.includes(result.keyword)) {
             newUnlocked.push(result.keyword);
           }
 
-          // 仅当没有登录或密码阻碍时才解锁线索指向的下一个关键词
           if (!hasLoginBlock && !hasPasswordBlock) {
+            // 可见线索 + 条件已满足的隐藏线索
             const clueKeywords = result.clues
-              .filter((c) => !c.hidden)
+              .filter((c) => !c.hidden || (c.revealCondition && newUnlocked.includes(c.revealCondition)))
               .map((c) => c.nextKeyword)
-              .filter((k) => !newUnlocked.includes(k));
+              .filter((k) => k && !newUnlocked.includes(k));
 
             if (clueKeywords.length > 0) {
               newUnlocked.push(...clueKeywords);
             }
           }
+
+          // 搜索「回」时解锁好结局路线
+          if (trimmed === "回" && !newUnlocked.includes("good_ending_path")) {
+            newUnlocked.push("good_ending_path");
+            // 回溯已搜索的所有结果，解锁条件已满足的隐藏线索
+            for (const prevKw of history) {
+              const prevResult = findResult(prevKw);
+              if (prevResult?.clues) {
+                prevResult.clues
+                  .filter((c) => c.revealCondition && newUnlocked.includes(c.revealCondition))
+                  .map((c) => c.nextKeyword)
+                  .filter((k) => k && !newUnlocked.includes(k))
+                  .forEach((k) => { newUnlocked.push(k); });
+              }
+            }
+          }
         }
-        // 无匹配结果 = 干扰词，仅记入历史，不解锁任何内容
 
-        // 阶段推进判断（基于最新 searchHistory）
         const history = updates.searchHistory ?? state.searchHistory;
-        const historyLen = history.length;
 
-        // 结局检测（优先级最高）
         if (history.includes("曝光")) {
           updates.gamePhase = "ending";
           updates.showEnding = true;
@@ -147,58 +155,59 @@ export const useGameStore = create<GameState>()(
           updates.gamePhase = "ending";
           updates.showEnding = true;
           updates.endingType = "bad";
-        } else if (historyLen >= 17) {
-          updates.gamePhase = "deep_web";
-        } else if (historyLen >= 12) {
-          updates.gamePhase = "digging";
-        } else if (historyLen >= 4) {
-          updates.gamePhase = "surface";
         }
 
         updates.unlockedKeywords = newUnlocked;
         set(updates);
       },
 
-      // ---- 设置当前展示结果 ----
       setCurrentResult: (keyword: string) =>
         set({ currentResult: keyword }),
 
-      // ---- 清除当前展示结果 ----
       clearCurrentResult: () => set({ currentResult: null }),
 
-      // ---- 管理员登录 ----
       loginAdmin: (username: string, password: string) => {
         const matched = searchResults.find(
           (r) =>
             r.loginUser === username && r.loginPassword === password
         );
-
         if (matched) {
-          set({
-            adminLogin: { isLoggedIn: true, username },
+          set({ adminLogin: { isLoggedIn: true, username } });
+          return true;
+        }
+        return false;
+      },
+
+      decryptFile: (keyword: string, password: string) => {
+        const result = findResult(keyword);
+        if (!result || !result.requiresPassword) return false;
+        if (password === result.requiresPassword) {
+          set((s) => {
+            const alreadyDecrypted = s.decryptedFiles.includes(keyword);
+            const newDecrypted = alreadyDecrypted
+              ? s.decryptedFiles
+              : [...s.decryptedFiles, keyword];
+
+            // 解密成功后解锁该文件的可视线索
+            const newClues = alreadyDecrypted
+              ? []
+              : result.clues
+                  .filter((c) => !c.hidden)
+                  .map((c) => c.nextKeyword)
+                  .filter((k) => k && !s.unlockedKeywords.includes(k));
+
+            return {
+              decryptedFiles: newDecrypted,
+              unlockedKeywords: newClues.length > 0
+                ? [...s.unlockedKeywords, ...newClues]
+                : s.unlockedKeywords,
+            };
           });
           return true;
         }
         return false;
       },
 
-      // ---- 解密文件 ----
-      decryptFile: (keyword: string, password: string) => {
-        const result = findResult(keyword);
-        if (!result || !result.requiresPassword) return false;
-
-        if (password === result.requiresPassword) {
-          set((s) => ({
-            decryptedFiles: s.decryptedFiles.includes(keyword)
-              ? s.decryptedFiles
-              : [...s.decryptedFiles, keyword],
-          }));
-          return true;
-        }
-        return false;
-      },
-
-      // ---- 解锁好结局路径 ----
       unlockGoodPath: () =>
         set((s) => ({
           unlockedKeywords: s.unlockedKeywords.includes("good_ending_path")
@@ -206,7 +215,6 @@ export const useGameStore = create<GameState>()(
             : [...s.unlockedKeywords, "good_ending_path"],
         })),
 
-      // ---- 解锁坏结局路径 ----
       unlockBadPath: () =>
         set((s) => ({
           unlockedKeywords: s.unlockedKeywords.includes("bad_ending_path")
@@ -214,14 +222,21 @@ export const useGameStore = create<GameState>()(
             : [...s.unlockedKeywords, "bad_ending_path"],
         })),
 
-      // ---- 查找搜索结果 ----
       getResult: (keyword: string) => findResult(keyword),
 
-      // ---- 完全重置 ----
       resetGame: () => set({ ...initialState }),
     }),
     {
       name: "arg-tea-game-save",
+      merge: (persisted, current) => ({
+        ...current,
+        ...(persisted as Partial<GameState>),
+        // 每次加载强制从手机阶段开始
+        showIntro: true,
+        showEnding: false,
+        endingType: "",
+        currentResult: null,
+      }),
     }
   )
 );

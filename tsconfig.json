@@ -32,5 +32,10 @@
   "include": [
     "src",
     "api"
+  ],
+  "exclude": [
+    "src/components/phone/**",
+    "src/components/MobileInterface.tsx",
+    "src/data/bullyingData.ts"
   ]
 }

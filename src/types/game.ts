@@ -34,6 +34,7 @@ export interface SearchResult {
   meta?: string;             // 来源/日期等元信息
   clues: SearchClue[];       // 内嵌的线索
   requiresPassword?: string; // 需要密码才能查看
+  decryptedContent?: string; // 解密后显示的内容
   requiresLogin?: boolean;   // 需要登录才能查看
   loginUser?: string;        // 登录用户名
   loginPassword?: string;    // 登录密码

@@ -7,6 +7,11 @@ export default defineConfig({
   build: {
     sourcemap: 'hidden',
   },
+  server: {
+    watch: {
+      ignored: ['**/src/components/phone/**'],
+    },
+  },
   plugins: [
     react({
       babel: {

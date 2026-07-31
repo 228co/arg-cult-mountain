@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { useGameStore } from "@/store/useGameStore";
 import type { SearchResult, ResultType } from "@/types/game";
+import PhonePhase from "@/components/PhonePhase";
 
 // ========== 茶馆配色 ==========
 const TEA = {
@@ -31,9 +32,8 @@ const TEAS = [
   { name: "老茶砖", desc: "镇店之宝，百年老料压制。九蒸九晒，秘法制作。", season: "珍藏", price: "询价" },
 ];
 
-// ========== 工具：渲染带可点击加粗的内容 ==========
-function renderContent(content: string, onKeywordClick: (kw: string) => void): React.ReactNode[] {
-  // 先把 **text** 替换为特殊标记
+// ========== 工具：渲染带加粗的内容（纯展示，不可点击）==========
+function renderContent(content: string): React.ReactNode[] {
   const segments: Array<{ type: "text" | "bold" | "mono"; text: string }> = [];
   let remaining = content;
   const boldRegex = /\*\*(.+?)\*\*/g;
@@ -51,125 +51,29 @@ function renderContent(content: string, onKeywordClick: (kw: string) => void): R
     segments.push({ type: "text", text: remaining.slice(lastIndex) });
   }
 
-  // 渲染每一段
   return segments.map((seg, i) => {
-    // 拆分换行
     const lines = seg.text.split("\n");
     return lines.map((line, j) => {
       const key = `${i}-${j}`;
       if (j < lines.length - 1) {
-        // 非最后一行，后面加 <br/>
         return (
           <span key={key}>
             {seg.type === "bold" ? (
-              <BoldKeyword keyword={line} onClick={onKeywordClick} />
+              <strong className="font-bold">{line}</strong>
             ) : (
-              <RenderLine line={line} onKeywordClick={onKeywordClick} />
+              <span>{line}</span>
             )}
             <br />
           </span>
         );
       }
       return seg.type === "bold" ? (
-        <BoldKeyword key={key} keyword={seg.text} onClick={onKeywordClick} />
+        <strong key={key} className="font-bold">{seg.text}</strong>
       ) : (
-        <RenderLine key={key} line={line} onKeywordClick={onKeywordClick} />
+        <span key={key}>{line}</span>
       );
     });
   }).flat();
-}
-
-function BoldKeyword({ keyword, onClick }: { keyword: string; onClick: (k: string) => void }) {
-  return (
-    <button
-      onClick={(e) => { e.stopPropagation(); onClick(keyword); }}
-      className="font-bold cursor-pointer border-b border-dashed transition-colors hover:opacity-80 inline"
-      style={{ color: "#c41e3a", borderColor: "rgba(196,30,58,0.3)" }}
-      title={`搜索"${keyword}"`}>
-      {keyword}
-    </button>
-  );
-}
-
-function RenderLine({ line, onKeywordClick }: { line: string; onKeywordClick: (k: string) => void }) {
-  if (line.startsWith("## ")) {
-    return <h3 className="text-lg font-bold mt-6 mb-2" style={{ fontFamily: '"Noto Serif SC", "SimSun", serif' }}>{line.slice(3)}</h3>;
-  }
-  if (line.startsWith("# ")) {
-    return <h2 className="text-xl font-bold mt-6 mb-2" style={{ fontFamily: '"Noto Serif SC", "SimSun", serif' }}>{line.slice(2)}</h2>;
-  }
-  if (line.match(/^---+$/)) return <hr className="my-3" style={{ borderColor: "#d4c5b2" }} />;
-  return <span>{line}</span>;
-}
-
-// ========== 开场动画 ==========
-function IntroOverlay({ onDismiss }: { onDismiss: () => void }) {
-  const [phase, setPhase] = useState<"loading" | "info" | "ready">("loading");
-  const [typedText, setTypedText] = useState("");
-  const fullText = "正在恢复设备数据……\n数据源：[苏静] 手机存储\n加密状态：已破解\n恢复进度：100%";
-
-  useEffect(() => {
-    let i = 0;
-    const t = setInterval(() => {
-      if (i < fullText.length) { setTypedText(fullText.slice(0, i + 1)); i++; }
-      else { clearInterval(t); setTimeout(() => setPhase("info"), 1500); }
-    }, 35);
-    return () => clearInterval(t);
-  }, []);
-
-  useEffect(() => {
-    if (phase === "info") { const t = setTimeout(() => setPhase("ready"), 4000); return () => clearTimeout(t); }
-  }, [phase]);
-
-  return (
-    <motion.div className="fixed inset-0 z-[200] flex items-center justify-center"
-      style={{ background: "radial-gradient(ellipse at center, #1a0a0a 0%, #000 70%)" }}
-      exit={{ opacity: 0 }} transition={{ duration: 1.2 }}>
-      <AnimatePresence mode="wait">
-        {phase === "loading" && (
-          <motion.div key="l" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            className="font-mono text-sm max-w-lg px-8" style={{ color: "#a09080" }}>
-            <div className="mb-4 text-xs" style={{ color: "#706050" }}>[系统日志] DATA_RECOVERY_TOOL v3.7.2</div>
-            <div className="whitespace-pre-wrap leading-relaxed" style={{ color: "#c8c0b0" }}>{typedText}<span className="cursor-blink" /></div>
-            <div className="mt-3 h-1 rounded overflow-hidden" style={{ background: "#2a1a1a" }}>
-              <motion.div className="h-full" style={{ background: "#c41e3a" }}
-                initial={{ width: "0%" }} animate={{ width: typedText.length >= fullText.length ? "100%" : `${(typedText.length / fullText.length) * 100}%` }} />
-            </div>
-          </motion.div>
-        )}
-        {phase === "info" && (
-          <motion.div key="i" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="text-center max-w-lg px-8">
-            <motion.div initial={{ y: 10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.3 }} className="mb-6">
-              <span className="inline-block px-4 py-1.5 text-xs border rounded-full" style={{ color: "#c41e3a", borderColor: "rgba(196,30,58,0.4)", fontFamily: "monospace" }}>案件编号：CD-2024-1018</span>
-            </motion.div>
-            <motion.p initial={{ y: 10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.8 }}
-              className="text-lg mb-2" style={{ color: "#e8d5b7", fontFamily: '"Noto Serif SC", "SimSun", serif' }}>苏静</motion.p>
-            <motion.p initial={{ y: 10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 1.1 }}
-              className="text-sm mb-3" style={{ color: "#b8a894" }}>21岁 · 四川大学民俗学专业</motion.p>
-            <motion.p initial={{ y: 10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 1.5 }}
-              className="text-sm mb-2" style={{ color: "#8b7355" }}>最后出现：宽窄巷子附近 · 2024年10月15日</motion.p>
-            <motion.p initial={{ y: 10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 2.0 }}
-              className="text-xs mt-6 leading-relaxed" style={{ color: "#706050" }}>
-              失踪已超过72小时。她的手机中留下了大量调查笔记。<br />所有线索都指向宽窄巷子深处一家叫雾隐茶馆的地方。
-            </motion.p>
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 2.8 }} className="mt-8">
-              <p className="text-xs mb-4" style={{ color: "rgba(196,30,58,0.6)" }}>或许可以先看看这家茶馆的网站。</p>
-            </motion.div>
-          </motion.div>
-        )}
-        {phase === "ready" && (
-          <motion.div key="r" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-center">
-            <motion.button initial={{ y: 10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.3 }}
-              onClick={onDismiss}
-              className="px-8 py-3 text-sm border transition-all hover:scale-105"
-              style={{ color: "#e8d5b7", borderColor: "rgba(196,30,58,0.5)", background: "rgba(139,0,0,0.15)", fontFamily: '"Noto Serif SC", "SimSun", serif' }}>
-              进入雾隐茶馆官网
-            </motion.button>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </motion.div>
-  );
 }
 
 // ========== 结局画面 ==========
@@ -210,7 +114,7 @@ function ClueBar({ clues, onKeywordClick }: { clues: Array<{ text: string; nextK
   if (visible.length === 0) return null;
   return (
     <div className="mt-6 pt-4 flex flex-wrap gap-2" style={{ borderTop: "1px solid #e0d5c5" }}>
-      <span style={{ fontSize: 11, color: "#b8a894" }}>提示：文章中加粗的红字可以点击搜索</span>
+      <span style={{ fontSize: 11, color: "#c8bfb0" }}>线索已记录</span>
     </div>
   );
 }
@@ -251,7 +155,7 @@ function NewsResultPage({ result, onKeywordClick, onBack, onSearch }: {
           <div><p className="text-sm font-medium" style={{ color: "#333" }}>本报记者</p><p className="text-xs" style={{ color: "#999" }}>锦城晚报深度报道组</p></div>
         </div>
         <div className="text-base leading-loose" style={{ color: "#333", fontFamily: '"Noto Serif SC", "SimSun", "serif"' }}>
-          {renderContent(result.content, onSearch)}
+          {renderContent(result.content)}
         </div>
         <ClueBar clues={result.clues} onKeywordClick={onSearch} />
       </div>
@@ -284,8 +188,8 @@ function WebpageResultPage({ result, onKeywordClick, onBack, onSearch }: {
       <div className="max-w-4xl mx-auto px-6 py-6">
         <div style={{ background: "#fff", border: "1px solid #e0e0e0", borderRadius: 8, padding: 32 }}>
           {result.title && <h1 className="text-xl font-bold mb-4" style={{ color: "#1a1a1a", fontFamily: '"Noto Serif SC", "SimSun", serif' }}>{result.title}</h1>}
-          <div className="text-sm leading-loose" style={{ color: "#444", fontFamily: '"Noto Serif SC", "SimSun", "serif"' }}>
-            {renderContent(result.content, onSearch)}
+          <div className="text-sm leading-loose" style={{ color: "#333", fontFamily: '"Noto Serif SC", "SimSun", "serif"' }}>
+            {renderContent(result.content)}
           </div>
         </div>
         <ClueBar clues={result.clues} onKeywordClick={onSearch} />
@@ -335,7 +239,7 @@ function ForumResultPage({ result, onKeywordClick, onBack, onSearch }: {
 
           {/* 主楼内容 */}
           <div className="px-5 pb-5 text-sm leading-loose" style={{ color: "#333", fontFamily: '"Noto Serif SC", "SimSun", "serif"' }}>
-            {renderContent(result.content, onSearch)}
+            {renderContent(result.content)}
           </div>
 
           {/* 模拟回帖 */}
@@ -398,7 +302,7 @@ function SocialResultPage({ result, onKeywordClick, onBack, onSearch }: {
 
           {/* 笔记内容 */}
           <div className="px-4 pb-4 text-sm leading-loose" style={{ color: "#333", fontFamily: '"Noto Serif SC", "SimSun", "serif"' }}>
-            {renderContent(result.content, onSearch)}
+            {renderContent(result.content)}
           </div>
 
           {/* 互动栏 */}
@@ -441,7 +345,7 @@ function ChatResultPage({ result, onKeywordClick, onBack, onSearch }: {
         <div className="flex gap-2 justify-start mb-3">
           <div className="w-9 h-9 rounded-full shrink-0 flex items-center justify-center text-xs" style={{ background: "#07c160", color: "#fff" }}>苏</div>
           <div className="max-w-[75%] px-3 py-2 rounded-lg text-sm leading-relaxed" style={{ background: "#fff", color: "#333", borderTopLeftRadius: 2 }}>
-            {renderContent(result.content, onSearch)}
+            {renderContent(result.content)}
           </div>
         </div>
 
@@ -480,7 +384,7 @@ function DocumentResultPage({ result, onKeywordClick, onBack, onSearch }: {
           )}
 
           <div className="text-sm leading-loose" style={{ color: "#333", fontFamily: '"Noto Serif SC", "SimSun", "serif"' }}>
-            {renderContent(result.content, onSearch)}
+            {renderContent(result.content)}
           </div>
 
           {/* 模拟印章 */}
@@ -578,33 +482,64 @@ function DeepWebResultPage({ result, isLoggedIn, onKeywordClick, onBack, onSearc
 }) {
   if (!isLoggedIn && result.requiresLogin) {
     return (
-      <div className="min-h-full flex items-center justify-center" style={{ background: "#000" }}>
-        <div className="text-center p-12">
-          <div className="w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4" style={{ background: "rgba(255,0,0,0.1)", border: "1px solid rgba(255,0,0,0.2)" }}>
-            <EyeOff className="w-8 h-8" style={{ color: "#f44" }} />
+      <div className="min-h-full flex items-center justify-center relative" style={{ background: "#000" }}>
+        {/* 背景九筒水印 */}
+        <div className="absolute inset-0 flex items-center justify-center pointer-events-none select-none opacity-[0.03]">
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 20, width: 120, height: 120 }}>
+            {Array.from({ length: 9 }).map((_, i) => (
+              <div key={i} className="rounded-full" style={{ width: 24, height: 24, background: "#f44" }} />
+            ))}
           </div>
-          <h2 className="text-lg mb-2" style={{ color: "#f44" }}>访问受限</h2>
-          <p className="text-sm mb-1" style={{ color: "#666" }}>请先登录管理后台</p>
-          <p className="text-xs" style={{ color: "#444" }}>搜索"wuyintea 后台"找到管理入口</p>
-          <button onClick={onBack} className="mt-4 text-xs" style={{ color: "#666" }}>← 返回</button>
+        </div>
+        <div className="text-center p-12 relative z-10">
+          <div className="w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4" style={{ background: "rgba(139,0,0,0.15)", border: "1px solid rgba(139,0,0,0.3)", boxShadow: "0 0 20px rgba(139,0,0,0.1)" }}>
+            <EyeOff className="w-8 h-8" style={{ color: "#a22" }} />
+          </div>
+          <h2 className="text-lg mb-2 tracking-widest" style={{ color: "#a22", fontFamily: "monospace" }}>访问受限</h2>
+          <p className="text-sm mb-1" style={{ color: "#444" }}>请先通过管理后台验证身份</p>
+          <p className="text-xs mb-4" style={{ color: "#333" }}>茶有道，九为极</p>
+          <p className="text-xs" style={{ color: "#2a2a2a" }}>搜索管理入口获取访问权限</p>
+          <button onClick={onBack} className="mt-4 text-xs" style={{ color: "#444" }}>← 返回</button>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-full" style={{ background: "#000" }}>
-      <div className="max-w-3xl mx-auto px-4 py-6">
-        <div className="flex items-center gap-3 mb-6">
-          <button onClick={onBack} style={{ color: "#666" }}><ChevronLeft className="w-4 h-4" /></button>
-          <div className="flex items-center gap-2" style={{ color: "#f44" }}>
-            <Eye className="w-4 h-4" />
-            <span className="text-xs tracking-widest">DEEP WEB ACCESS</span>
-          </div>
-          {result.meta && <span className="text-xs" style={{ color: "#444" }}>{result.meta}</span>}
+    <div className="min-h-full relative" style={{ background: "#000" }}>
+      {/* 扫描线效果 */}
+      <div className="absolute inset-0 pointer-events-none z-0 opacity-[0.04]" style={{
+        backgroundImage: "repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(255,0,0,0.3) 2px, rgba(255,0,0,0.3) 3px)",
+      }} />
+      {/* 九筒水印 */}
+      <div className="absolute right-8 top-8 pointer-events-none select-none opacity-[0.04]">
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 16, width: 100, height: 100 }}>
+          {Array.from({ length: 9 }).map((_, i) => (
+            <div key={i} className="rounded-full" style={{ width: 20, height: 20, background: "#f44" }} />
+          ))}
         </div>
-        <div className="p-6 text-sm leading-loose whitespace-pre-wrap font-mono"
-          style={{ background: "#0a0a0a", border: "1px solid #1a1a1a", color: "#c44", borderRadius: 4 }}>
+      </div>
+
+      <div className="max-w-3xl mx-auto px-4 py-6 relative z-10">
+        <div className="flex items-center gap-3 mb-6">
+          <button onClick={onBack} style={{ color: "#444" }}><ChevronLeft className="w-4 h-4" /></button>
+          <div className="flex items-center gap-2" style={{ color: "#a22" }}>
+            <div className="flex gap-0.5">
+              {[0,1,2].map(i => <div key={i} className="w-1 h-1 rounded-full" style={{ background: "#a22" }} />)}
+            </div>
+            <span className="text-xs tracking-[0.2em]" style={{ fontFamily: "monospace" }}>DEEP WEB</span>
+          </div>
+          {result.meta && <span className="text-xs" style={{ color: "#2a2a2a" }}>{result.meta}</span>}
+          <span className="text-xs ml-auto opacity-30" style={{ color: "#600", fontFamily: "monospace" }}>九为极</span>
+        </div>
+        <div className="p-6 text-sm leading-loose whitespace-pre-wrap font-mono relative"
+          style={{
+            background: "#040404",
+            border: "1px solid rgba(139,0,0,0.15)",
+            color: "#844",
+            borderRadius: 2,
+            boxShadow: "inset 0 0 60px rgba(139,0,0,0.03)",
+          }}>
           {result.content.split("\n").map((l, i) => <p key={i} className="my-0.5">{l}</p>)}
         </div>
         <ClueBar clues={result.clues} onKeywordClick={onSearch} />
@@ -618,24 +553,29 @@ function TerminalResultPage({ result, onKeywordClick, onBack, onSearch }: {
   result: SearchResult; onKeywordClick: (k: string) => void; onBack: () => void; onSearch: (k: string) => void;
 }) {
   return (
-    <div className="min-h-full" style={{ background: "#0c0c0c" }}>
-      <div className="max-w-3xl mx-auto">
+    <div className="min-h-full relative" style={{ background: "#050505" }}>
+      {/* 微弱的红色噪点 */}
+      <div className="absolute inset-0 pointer-events-none opacity-[0.015]" style={{
+        backgroundImage: "repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(80,0,0,0.5) 2px, rgba(80,0,0,0.5) 4px)",
+      }} />
+      <div className="max-w-3xl mx-auto relative z-10">
         {/* 终端标题栏 */}
-        <div className="flex items-center gap-2 px-4 py-2" style={{ background: "#1a1a1a", borderBottom: "1px solid #333" }}>
-          <button onClick={onBack} style={{ color: "#666" }}><ChevronLeft className="w-3.5 h-3.5" /></button>
+        <div className="flex items-center gap-2 px-4 py-2" style={{ background: "#0a0a0a", borderBottom: "1px solid #1a1a0a" }}>
+          <button onClick={onBack} style={{ color: "#444" }}><ChevronLeft className="w-3.5 h-3.5" /></button>
           <div className="flex gap-1.5">
-            <div className="w-2.5 h-2.5 rounded-full" style={{ background: "#ff5f56" }} />
-            <div className="w-2.5 h-2.5 rounded-full" style={{ background: "#ffbd2e" }} />
-            <div className="w-2.5 h-2.5 rounded-full" style={{ background: "#27c93f" }} />
+            <div className="w-2.5 h-2.5 rounded-full" style={{ background: "#3a1a1a" }} />
+            <div className="w-2.5 h-2.5 rounded-full" style={{ background: "#2a2a0a" }} />
+            <div className="w-2.5 h-2.5 rounded-full" style={{ background: "#1a2a1a" }} />
           </div>
-          <span className="text-xs ml-2" style={{ color: "#555" }}>terminal — {result.meta || "system"}</span>
+          <span className="text-xs ml-2" style={{ color: "#333" }}>session_{result.meta || "unknown"}</span>
+          <span className="text-xs ml-auto opacity-20" style={{ color: "#400" }}>入局者，以己为注</span>
         </div>
         {/* 终端内容 */}
-        <div className="p-6 text-sm leading-relaxed whitespace-pre-wrap font-mono" style={{ color: "#0f0" }}>
+        <div className="p-6 text-sm leading-relaxed whitespace-pre-wrap font-mono" style={{ color: "#4a4", textShadow: "0 0 4px rgba(0,68,0,0.3)" }}>
           {result.content}
         </div>
       </div>
-      <div className="max-w-3xl mx-auto px-6">
+      <div className="max-w-3xl mx-auto px-6 relative z-10">
         <ClueBar clues={result.clues} onKeywordClick={onSearch} />
       </div>
     </div>
@@ -719,7 +659,7 @@ function EncryptedResultPage({ result, isDecrypted, onKeywordClick, onBack, onSe
         <div className="p-8 shadow-lg" style={{ background: "#fffef9", border: "1px solid #e0d8c8" }}>
           <h1 className="text-xl font-bold mb-6 text-center" style={{ color: "#c41e3a" }}>{result.title}</h1>
           <div className="text-sm leading-loose" style={{ color: "#333" }}>
-            {renderContent(result.content, onSearch)}
+            {renderContent(result.decryptedContent || result.content)}
           </div>
         </div>
         <ClueBar clues={result.clues} onKeywordClick={onSearch} />
@@ -1062,7 +1002,7 @@ export default function SearchEngine() {
 
   return (
     <div className="h-full flex flex-col overflow-hidden" style={{ background: TEA.bg }}>
-      <AnimatePresence>{showIntro && <IntroOverlay onDismiss={dismissIntro} />}</AnimatePresence>
+      <AnimatePresence>{showIntro && <PhonePhase onComplete={dismissIntro} />}</AnimatePresence>
       <AnimatePresence>{showEnding && endingType !== "" && <EndingOverlay endingType={endingType as "good" | "bad"} onReset={handleReset} />}</AnimatePresence>
 
       {/* 非结果页的网站头部 */}
@@ -1166,8 +1106,8 @@ export default function SearchEngine() {
         )}
       </main>
 
-      {/* 页脚 */}
-      <SiteFooter searchCount={searchedCount} onReset={handleReset} />
+      {/* 页脚 — 仅在茶馆网站页面显示 */}
+      {!isResultPage && <SiteFooter searchCount={searchedCount} onReset={handleReset} />}
     </div>
   );
 }
