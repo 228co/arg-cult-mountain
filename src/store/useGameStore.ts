@@ -27,7 +27,9 @@ interface GameState {
   checkAndUnlock: () => void;
 }
 
-function evaluateCondition(cond: UnlockCondition, state: GameState): boolean {
+function evaluateCondition(cond: UnlockCondition | undefined, state: GameState): boolean {
+  if (!cond) return false;
+  
   switch (cond.type) {
     case "read_chat":
       return cond.targetId ? state.readMessages.includes(cond.targetId) : false;
@@ -43,7 +45,7 @@ function evaluateCondition(cond: UnlockCondition, state: GameState): boolean {
       return cond.conditions
         ? cond.conditions.every((cId) =>
             evaluateCondition(
-              unlockConditions.find((uc) => uc.id === cId)!,
+              unlockConditions.find((uc) => uc.id === cId),
               state
             )
           )
@@ -52,7 +54,7 @@ function evaluateCondition(cond: UnlockCondition, state: GameState): boolean {
       return cond.conditions
         ? cond.conditions.some((cId) =>
             evaluateCondition(
-              unlockConditions.find((uc) => uc.id === cId)!,
+              unlockConditions.find((uc) => uc.id === cId),
               state
             )
           )
