@@ -1,190 +1,227 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import type { GamePhase, PanelId, UnlockCondition } from "@/types/game";
-import { unlockConditions } from "@/data/gameConfig";
+import type { GamePhase, AdminLogin, SearchResult } from "@/types/game";
+import { searchResults } from "@/data/searchData";
+
+// ========== 工具函数 ==========
+
+/** 大小写不敏感匹配关键词（含别名） */
+function findResult(keyword: string): SearchResult | null {
+  const lower = keyword.toLowerCase();
+  return (
+    searchResults.find(
+      (r) =>
+        r.keyword.toLowerCase() === lower ||
+        (r.aliases && r.aliases.some((a) => a.toLowerCase() === lower))
+    ) ?? null
+  );
+}
+
+// ========== 状态类型 ==========
 
 interface GameState {
+  /** 当前游戏阶段 */
   gamePhase: GamePhase;
-  discoveredClues: string[];
-  unlockedItems: string[];
+  /** 所有已搜索的关键词 */
+  searchHistory: string[];
+  /** 已解锁可用的关键词 */
+  unlockedKeywords: string[];
+  /** 管理员登录状态 */
+  adminLogin: AdminLogin;
+  /** 已成功解密的文件（关键词） */
   decryptedFiles: string[];
-  viewedItems: string[];
-  readMessages: string[];
-  progress: number;
+  /** 是否显示开场画面 */
   showIntro: boolean;
+  /** 是否显示结局画面 */
   showEnding: boolean;
+  /** 结局类型 */
+  endingType: "" | "good" | "bad";
+  /** 累计搜索次数 */
+  searchedCount: number;
+  /** 游戏开始时间戳 */
+  startTime: number | null;
+  /** 当前正在展示结果的关键词 */
+  currentResult: string | null;
 
-  // 动作
-  discoverClue: (clueId: string) => void;
-  unlockItem: (itemId: string) => void;
-  decryptFile: (fileId: string) => void;
-  viewItem: (itemId: string) => void;
-  readMessage: (msgId: string) => void;
-  setGamePhase: (phase: GamePhase) => void;
+  // ===== 动作 =====
   dismissIntro: () => void;
-  showEndingScene: () => void;
+  searchKeyword: (keyword: string) => void;
+  setCurrentResult: (keyword: string) => void;
+  clearCurrentResult: () => void;
+  loginAdmin: (username: string, password: string) => boolean;
+  decryptFile: (keyword: string, password: string) => boolean;
+  unlockGoodPath: () => void;
+  unlockBadPath: () => void;
+  getResult: (keyword: string) => SearchResult | null;
   resetGame: () => void;
-  checkAndUnlock: () => void;
 }
 
-function evaluateCondition(cond: UnlockCondition | undefined, state: GameState): boolean {
-  if (!cond) return false;
-  
-  switch (cond.type) {
-    case "read_chat":
-      return cond.targetId ? state.readMessages.includes(cond.targetId) : false;
-    case "read_note":
-      return cond.targetId ? state.viewedItems.includes(cond.targetId) : false;
-    case "discover_clue":
-      return cond.targetId ? state.discoveredClues.includes(cond.targetId) : false;
-    case "view_photo":
-      return cond.targetId ? state.viewedItems.includes(cond.targetId) : false;
-    case "decrypt_file":
-      return cond.targetId ? state.decryptedFiles.includes(cond.targetId) : false;
-    case "all_of":
-      return cond.conditions
-        ? cond.conditions.every((cId) =>
-            evaluateCondition(
-              unlockConditions.find((uc) => uc.id === cId),
-              state
-            )
-          )
-        : false;
-    case "any_of":
-      return cond.conditions
-        ? cond.conditions.some((cId) =>
-            evaluateCondition(
-              unlockConditions.find((uc) => uc.id === cId),
-              state
-            )
-          )
-        : false;
-    default:
-      return false;
-  }
-}
+// ========== 初始状态 ==========
 
-function calculateProgress(state: GameState): number {
-  const totalClues = 15; // 总线索数
-  const discovered = state.discoveredClues.length;
-  const unlocked = state.unlockedItems.length;
-  const decrypted = state.decryptedFiles.length;
-  return Math.min(100, Math.round(((discovered + unlocked * 0.5 + decrypted) / (totalClues + 3)) * 100));
-}
+const initialState = {
+  gamePhase: "intro" as GamePhase,
+  searchHistory: [] as string[],
+  unlockedKeywords: [] as string[],
+  adminLogin: { isLoggedIn: false, username: "" } as AdminLogin,
+  decryptedFiles: [] as string[],
+  showIntro: true,
+  showEnding: false,
+  endingType: "" as "" | "good" | "bad",
+  searchedCount: 0,
+  startTime: null as number | null,
+  currentResult: null as string | null,
+};
+
+// ========== Store ==========
 
 export const useGameStore = create<GameState>()(
   persist(
     (set, get) => ({
-      gamePhase: "intro",
-      discoveredClues: [],
-      unlockedItems: [],
-      decryptedFiles: [],
-      viewedItems: [],
-      readMessages: [],
-      progress: 0,
-      showIntro: true,
-      showEnding: false,
+      ...initialState,
 
-      discoverClue: (clueId) =>
-        set((s) => {
-          if (s.discoveredClues.includes(clueId)) return s;
-          const newState = {
-            discoveredClues: [...s.discoveredClues, clueId],
-          };
-          return { ...newState, progress: calculateProgress({ ...s, ...newState }) };
-        }),
+      // ---- 关闭开场画面，记录开始时间 ----
+      dismissIntro: () =>
+        set({ showIntro: false, startTime: Date.now() }),
 
-      unlockItem: (itemId) =>
-        set((s) => {
-          if (s.unlockedItems.includes(itemId)) return s;
-          return { unlockedItems: [...s.unlockedItems, itemId] };
-        }),
+      // ---- 搜索关键词 ----
+      searchKeyword: (keyword: string) => {
+        const trimmed = keyword.trim();
+        if (!trimmed) return;
 
-      decryptFile: (fileId) =>
-        set((s) => {
-          if (s.decryptedFiles.includes(fileId)) return s;
-          const newState = { decryptedFiles: [...s.decryptedFiles, fileId] };
-          return { ...newState, progress: calculateProgress({ ...s, ...newState }) };
-        }),
-
-      viewItem: (itemId) =>
-        set((s) => {
-          if (s.viewedItems.includes(itemId)) return s;
-          return { viewedItems: [...s.viewedItems, itemId] };
-        }),
-
-      readMessage: (msgId) =>
-        set((s) => {
-          if (s.readMessages.includes(msgId)) return s;
-          return { readMessages: [...s.readMessages, msgId] };
-        }),
-
-      setGamePhase: (phase) => set({ gamePhase: phase }),
-
-      dismissIntro: () => set({ showIntro: false }),
-
-      showEndingScene: () => set({ showEnding: true }),
-
-      resetGame: () =>
-        set({
-          gamePhase: "intro",
-          discoveredClues: [],
-          unlockedItems: [],
-          decryptedFiles: [],
-          viewedItems: [],
-          readMessages: [],
-          progress: 0,
-          showIntro: true,
-          showEnding: false,
-        }),
-
-      checkAndUnlock: () => {
         const state = get();
-        const newUnlocks: string[] = [];
+        const result = findResult(trimmed);
 
-        unlockConditions.forEach((cond) => {
-          if (
-            !state.unlockedItems.includes(cond.id) &&
-            evaluateCondition(cond, state)
-          ) {
-            newUnlocks.push(cond.id);
+        // 构建增量更新
+        const updates: Partial<GameState> = {
+          searchedCount: state.searchedCount + 1,
+          currentResult: trimmed,
+        };
+
+        // 去重加入搜索历史
+        if (!state.searchHistory.includes(trimmed)) {
+          updates.searchHistory = [...state.searchHistory, trimmed];
+        }
+
+        // 合并已有 unlockedKeywords，后续可能追加
+        let newUnlocked = [...state.unlockedKeywords];
+
+        if (result) {
+          const hasLoginBlock =
+            result.requiresLogin && !state.adminLogin.isLoggedIn;
+          const hasPasswordBlock =
+            result.requiresPassword &&
+            !state.decryptedFiles.includes(result.keyword);
+
+          // 无论是否有阻碍，关键词本身先解锁（UI 层可通过结果判断是否需要登录/密码）
+          if (!newUnlocked.includes(result.keyword)) {
+            newUnlocked.push(result.keyword);
           }
-        });
 
-        if (newUnlocks.length > 0) {
-          set((s) => ({
-            unlockedItems: [...s.unlockedItems, ...newUnlocks],
-            progress: calculateProgress({
-              ...s,
-              unlockedItems: [...s.unlockedItems, ...newUnlocks],
-            }),
-          }));
+          // 仅当没有登录或密码阻碍时才解锁线索指向的下一个关键词
+          if (!hasLoginBlock && !hasPasswordBlock) {
+            const clueKeywords = result.clues
+              .filter((c) => !c.hidden)
+              .map((c) => c.nextKeyword)
+              .filter((k) => !newUnlocked.includes(k));
+
+            if (clueKeywords.length > 0) {
+              newUnlocked.push(...clueKeywords);
+            }
+          }
+        }
+        // 无匹配结果 = 干扰词，仅记入历史，不解锁任何内容
+
+        // 阶段推进判断（基于最新 searchHistory）
+        const history = updates.searchHistory ?? state.searchHistory;
+        const historyLen = history.length;
+
+        // 结局检测（优先级最高）
+        if (history.includes("曝光")) {
+          updates.gamePhase = "ending";
+          updates.showEnding = true;
+          updates.endingType = "good";
+        } else if (
+          history.includes("结局") &&
+          history.includes("第九位茶客")
+        ) {
+          updates.gamePhase = "ending";
+          updates.showEnding = true;
+          updates.endingType = "bad";
+        } else if (historyLen >= 17) {
+          updates.gamePhase = "deep_web";
+        } else if (historyLen >= 12) {
+          updates.gamePhase = "digging";
+        } else if (historyLen >= 4) {
+          updates.gamePhase = "surface";
         }
 
-        // 检测阶段推进
-        const afterUnlock = [...state.unlockedItems, ...newUnlocks];
-        if (
-          afterUnlock.includes("phase1_complete") &&
-          state.gamePhase === "intro"
-        ) {
-          set({ gamePhase: "phase1" });
-        }
-        if (
-          afterUnlock.includes("phase2_complete") &&
-          (state.gamePhase === "intro" || state.gamePhase === "phase1")
-        ) {
-          set({ gamePhase: "phase2" });
-        }
-        if (
-          afterUnlock.includes("phase3_complete") &&
-          state.gamePhase !== "ending"
-        ) {
-          set({ gamePhase: "phase3" });
-        }
+        updates.unlockedKeywords = newUnlocked;
+        set(updates);
       },
+
+      // ---- 设置当前展示结果 ----
+      setCurrentResult: (keyword: string) =>
+        set({ currentResult: keyword }),
+
+      // ---- 清除当前展示结果 ----
+      clearCurrentResult: () => set({ currentResult: null }),
+
+      // ---- 管理员登录 ----
+      loginAdmin: (username: string, password: string) => {
+        const matched = searchResults.find(
+          (r) =>
+            r.loginUser === username && r.loginPassword === password
+        );
+
+        if (matched) {
+          set({
+            adminLogin: { isLoggedIn: true, username },
+          });
+          return true;
+        }
+        return false;
+      },
+
+      // ---- 解密文件 ----
+      decryptFile: (keyword: string, password: string) => {
+        const result = findResult(keyword);
+        if (!result || !result.requiresPassword) return false;
+
+        if (password === result.requiresPassword) {
+          set((s) => ({
+            decryptedFiles: s.decryptedFiles.includes(keyword)
+              ? s.decryptedFiles
+              : [...s.decryptedFiles, keyword],
+          }));
+          return true;
+        }
+        return false;
+      },
+
+      // ---- 解锁好结局路径 ----
+      unlockGoodPath: () =>
+        set((s) => ({
+          unlockedKeywords: s.unlockedKeywords.includes("good_ending_path")
+            ? s.unlockedKeywords
+            : [...s.unlockedKeywords, "good_ending_path"],
+        })),
+
+      // ---- 解锁坏结局路径 ----
+      unlockBadPath: () =>
+        set((s) => ({
+          unlockedKeywords: s.unlockedKeywords.includes("bad_ending_path")
+            ? s.unlockedKeywords
+            : [...s.unlockedKeywords, "bad_ending_path"],
+        })),
+
+      // ---- 查找搜索结果 ----
+      getResult: (keyword: string) => findResult(keyword),
+
+      // ---- 完全重置 ----
+      resetGame: () => set({ ...initialState }),
     }),
     {
-      name: "arg-cult-game-save",
+      name: "arg-tea-game-save",
     }
   )
 );
