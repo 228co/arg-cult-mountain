@@ -1,306 +1,169 @@
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  Search,
-  Clock,
-  ChevronDown,
-  FileText,
-  MessageCircle,
-  Image,
-  Globe,
-  Lock,
-  Shield,
-  LogIn,
-  LogOut,
-  ArrowLeft,
-  RefreshCw,
-  TerminalIcon,
-  Newspaper,
-  Users,
-  Hash,
-  Eye,
-  EyeOff,
-  AlertTriangle,
-  CheckCircle,
-  XCircle,
-  User,
-  Key,
-  type LucideIcon,
+  Search, MapPin, Phone, Mail, Clock, ChevronRight, ChevronLeft,
+  Leaf, Coffee, Moon, Star, Lock, Key, Eye, EyeOff,
+  CheckCircle, AlertTriangle, LogIn, Shield, RefreshCw, Menu, X,
+  Newspaper, MessageCircle, Users, Hash, Globe, FileText,
+  TerminalIcon, ExternalLink, Heart, Share2, Bookmark,
 } from "lucide-react";
 import { useGameStore } from "@/store/useGameStore";
-import { ProgressBar } from "@/components/ui/ProgressBar";
-import {
-  NoiseOverlay,
-  ScanLines,
-  VignetteOverlay,
-} from "@/components/effects/BackgroundEffects";
-import type { SearchResult, SearchClue, ResultType } from "@/types/game";
+import type { SearchResult, ResultType } from "@/types/game";
 
-// ========== 类型标签映射 ==========
-
-const TYPE_LABELS: Record<ResultType, string> = {
-  webpage: "网页",
-  news: "新闻",
-  forum: "论坛",
-  social: "社交",
-  chat: "聊天",
-  photo: "照片",
-  document: "文档",
-  encrypted: "加密",
-  admin: "管理后台",
-  deep_web: "里网站",
-  terminal: "终端",
-  full_report: "完整报告",
+// ========== 茶馆配色 ==========
+const TEA = {
+  bg: "#faf6f0", card: "#f5efe5", headerBg: "#3d2b1f", headerText: "#e8d5b7",
+  text: "#3d2b1f", textDim: "#8b7355", textMuted: "#b8a894",
+  accent: "#8b2500", gold: "#c4a35a", green: "#5c8a49",
+  border: "#d4c5b2", borderLight: "#e8dccf", red: "#c41e3a",
+  footer: "#2d1f14", footerText: "#a09080",
 };
 
-const TYPE_ICONS: Record<ResultType, LucideIcon> = {
-  webpage: Globe,
-  news: Newspaper,
-  forum: Users,
-  social: Hash,
-  chat: MessageCircle,
-  photo: Image,
-  document: FileText,
-  encrypted: Lock,
-  admin: Shield,
-  deep_web: Eye,
-  terminal: TerminalIcon,
-  full_report: FileText,
-};
+const TEAS = [
+  { name: "蒙顶甘露", desc: "蜀中仙茶，蒙顶山上采。味甘而清，如饮朝露。", season: "春", price: "¥198" },
+  { name: "碧潭飘雪", desc: "茉莉花茶之冠，茶汤碧绿，花瓣如雪飘落。", season: "夏", price: "¥168" },
+  { name: "武夷岩茶", desc: "岩骨花香，七泡有余香。大红袍之韵。", season: "秋", price: "¥368" },
+  { name: "陈年普洱", desc: "老树陈料，三十年仓储存放。入口醇厚绵滑。", season: "冬", price: "¥588" },
+  { name: "白毫银针", desc: "纯芽制成，满披白毫。清甜如泉，余韵悠长。", season: "春", price: "¥268" },
+  { name: "凤凰单丛", desc: "潮州乌龙，蜜兰香型。一泡惊人，回甘持久。", season: "秋", price: "¥328" },
+  { name: "正山小种", desc: "松烟熏制，桂圆汤色。红茶鼻祖，世界闻名。", season: "冬", price: "¥238" },
+  { name: "安化黑茶", desc: "湖南安化，金花茂盛。菌香独特，越陈越香。", season: "全年", price: "¥188" },
+  { name: "老茶砖", desc: "镇店之宝，百年老料压制。九蒸九晒，秘法制作。", season: "珍藏", price: "询价" },
+];
 
-const TYPE_COLORS: Record<ResultType, string> = {
-  webpage: "text-blue-400 border-blue-400/30 bg-blue-400/10",
-  news: "text-amber-400 border-amber-400/30 bg-amber-400/10",
-  forum: "text-cyan-400 border-cyan-400/30 bg-cyan-400/10",
-  social: "text-pink-400 border-pink-400/30 bg-pink-400/10",
-  chat: "text-green-400 border-green-400/30 bg-green-400/10",
-  photo: "text-purple-400 border-purple-400/30 bg-purple-400/10",
-  document: "text-yellow-400 border-yellow-400/30 bg-yellow-400/10",
-  encrypted: "text-cult-red border-cult-red/30 bg-cult-red/10",
-  admin: "text-orange-400 border-orange-400/30 bg-orange-400/10",
-  deep_web: "text-red-500 border-red-500/30 bg-red-500/10",
-  terminal: "text-emerald-400 border-emerald-400/30 bg-emerald-400/10",
-  full_report: "text-cult-gold border-cult-gold/30 bg-cult-gold/10",
-};
+// ========== 工具：渲染带可点击加粗的内容 ==========
+function renderContent(content: string, onKeywordClick: (kw: string) => void): React.ReactNode[] {
+  // 先把 **text** 替换为特殊标记
+  const segments: Array<{ type: "text" | "bold" | "mono"; text: string }> = [];
+  let remaining = content;
+  const boldRegex = /\*\*(.+?)\*\*/g;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
 
-// ========== 工具函数 ==========
-
-/** 简单 Markdown 渲染为 JSX */
-function renderMarkdown(content: string): React.ReactNode {
-  const lines = content.split("\n");
-  return lines.map((line, i) => {
-    // 标题
-    if (line.startsWith("## ")) {
-      return (
-        <h3 key={i} className="text-cult-text-bright text-lg font-bold mt-4 mb-2 first:mt-0">
-          {line.slice(3)}
-        </h3>
-      );
+  while ((match = boldRegex.exec(remaining)) !== null) {
+    if (match.index > lastIndex) {
+      segments.push({ type: "text", text: remaining.slice(lastIndex, match.index) });
     }
-    if (line.startsWith("# ")) {
-      return (
-        <h2 key={i} className="text-cult-text-bright text-xl font-bold mt-4 mb-2 first:mt-0">
-          {line.slice(2)}
-        </h2>
-      );
-    }
-    // 分隔线
-    if (line.match(/^---+$/)) {
-      return <hr key={i} className="my-3 border-cult-border" />;
-    }
-    // 加粗
-    const bolded = line.replace(/\*\*(.+?)\*\*/g, (_m, text) => {
-      return `||BOLD||${text}||/BOLD||`;
-    });
-    if (bolded.includes("||BOLD||")) {
-      const parts = bolded.split(/(\|\|BOLD\|\|.*?\|\|\/BOLD\|\|)/g);
-      return (
-        <p key={i} className="text-cult-text text-sm leading-relaxed my-1">
-          {parts.map((part, j) => {
-            if (part.startsWith("||BOLD||")) {
-              const inner = part.replace("||BOLD||", "").replace("||/BOLD||", "");
-              return (
-                <strong key={j} className="text-cult-text-bright font-semibold">
-                  {inner}
-                </strong>
-              );
-            }
-            return part;
-          })}
-        </p>
-      );
-    }
-    // 空行
-    if (line.trim() === "") {
-      return <br key={i} />;
-    }
-    return (
-      <p key={i} className="text-cult-text text-sm leading-relaxed my-1">
-        {line}
-      </p>
-    );
-  });
-}
-
-/** 从 content 提取纯文本关键词用于高亮匹配 */
-function extractKeywordFromContent(content: string): string {
-  const firstLine = content.split("\n")[0];
-  if (firstLine.startsWith("## ") || firstLine.startsWith("# ")) {
-    return firstLine.replace(/^#+\s*/, "").trim();
+    segments.push({ type: "bold", text: match[1] });
+    lastIndex = match.index + match[0].length;
   }
-  return "";
+  if (lastIndex < remaining.length) {
+    segments.push({ type: "text", text: remaining.slice(lastIndex) });
+  }
+
+  // 渲染每一段
+  return segments.map((seg, i) => {
+    // 拆分换行
+    const lines = seg.text.split("\n");
+    return lines.map((line, j) => {
+      const key = `${i}-${j}`;
+      if (j < lines.length - 1) {
+        // 非最后一行，后面加 <br/>
+        return (
+          <span key={key}>
+            {seg.type === "bold" ? (
+              <BoldKeyword keyword={line} onClick={onKeywordClick} />
+            ) : (
+              <RenderLine line={line} onKeywordClick={onKeywordClick} />
+            )}
+            <br />
+          </span>
+        );
+      }
+      return seg.type === "bold" ? (
+        <BoldKeyword key={key} keyword={seg.text} onClick={onKeywordClick} />
+      ) : (
+        <RenderLine key={key} line={line} onKeywordClick={onKeywordClick} />
+      );
+    });
+  }).flat();
 }
 
-// ========== 子组件：Intro 动画 ==========
+function BoldKeyword({ keyword, onClick }: { keyword: string; onClick: (k: string) => void }) {
+  return (
+    <button
+      onClick={(e) => { e.stopPropagation(); onClick(keyword); }}
+      className="font-bold cursor-pointer border-b border-dashed transition-colors hover:opacity-80 inline"
+      style={{ color: "#c41e3a", borderColor: "rgba(196,30,58,0.3)" }}
+      title={`搜索"${keyword}"`}>
+      {keyword}
+    </button>
+  );
+}
 
+function RenderLine({ line, onKeywordClick }: { line: string; onKeywordClick: (k: string) => void }) {
+  if (line.startsWith("## ")) {
+    return <h3 className="text-lg font-bold mt-6 mb-2" style={{ fontFamily: '"Noto Serif SC", "SimSun", serif' }}>{line.slice(3)}</h3>;
+  }
+  if (line.startsWith("# ")) {
+    return <h2 className="text-xl font-bold mt-6 mb-2" style={{ fontFamily: '"Noto Serif SC", "SimSun", serif' }}>{line.slice(2)}</h2>;
+  }
+  if (line.match(/^---+$/)) return <hr className="my-3" style={{ borderColor: "#d4c5b2" }} />;
+  return <span>{line}</span>;
+}
+
+// ========== 开场动画 ==========
 function IntroOverlay({ onDismiss }: { onDismiss: () => void }) {
   const [phase, setPhase] = useState<"loading" | "info" | "ready">("loading");
   const [typedText, setTypedText] = useState("");
-
-  const fullLoadingText =
-    "正在恢复设备数据……\n数据源：[苏静] 手机存储\n加密状态：已破解\n恢复进度：100%";
+  const fullText = "正在恢复设备数据……\n数据源：[苏静] 手机存储\n加密状态：已破解\n恢复进度：100%";
 
   useEffect(() => {
     let i = 0;
-    const timer = setInterval(() => {
-      if (i < fullLoadingText.length) {
-        setTypedText(fullLoadingText.slice(0, i + 1));
-        i++;
-      } else {
-        clearInterval(timer);
-        setTimeout(() => setPhase("info"), 1500);
-      }
+    const t = setInterval(() => {
+      if (i < fullText.length) { setTypedText(fullText.slice(0, i + 1)); i++; }
+      else { clearInterval(t); setTimeout(() => setPhase("info"), 1500); }
     }, 35);
-    return () => clearInterval(timer);
+    return () => clearInterval(t);
   }, []);
 
   useEffect(() => {
-    if (phase === "info") {
-      const timer = setTimeout(() => setPhase("ready"), 3500);
-      return () => clearTimeout(timer);
-    }
+    if (phase === "info") { const t = setTimeout(() => setPhase("ready"), 4000); return () => clearTimeout(t); }
   }, [phase]);
 
   return (
-    <motion.div
-      className="fixed inset-0 z-[100] bg-black flex items-center justify-center"
-      exit={{ opacity: 0 }}
-      transition={{ duration: 1 }}
-    >
-      <NoiseOverlay />
-      <ScanLines />
-      <VignetteOverlay />
-
+    <motion.div className="fixed inset-0 z-[200] flex items-center justify-center"
+      style={{ background: "radial-gradient(ellipse at center, #1a0a0a 0%, #000 70%)" }}
+      exit={{ opacity: 0 }} transition={{ duration: 1.2 }}>
       <AnimatePresence mode="wait">
         {phase === "loading" && (
-          <motion.div
-            key="loading"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="font-mono text-cult-text text-sm leading-relaxed whitespace-pre-wrap max-w-lg px-8"
-          >
-            <div className="text-cult-text-dim mb-4 text-xs">
-              [系统日志] DATA_RECOVERY_TOOL v3.7.2
+          <motion.div key="l" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            className="font-mono text-sm max-w-lg px-8" style={{ color: "#a09080" }}>
+            <div className="mb-4 text-xs" style={{ color: "#706050" }}>[系统日志] DATA_RECOVERY_TOOL v3.7.2</div>
+            <div className="whitespace-pre-wrap leading-relaxed" style={{ color: "#c8c0b0" }}>{typedText}<span className="cursor-blink" /></div>
+            <div className="mt-3 h-1 rounded overflow-hidden" style={{ background: "#2a1a1a" }}>
+              <motion.div className="h-full" style={{ background: "#c41e3a" }}
+                initial={{ width: "0%" }} animate={{ width: typedText.length >= fullText.length ? "100%" : `${(typedText.length / fullText.length) * 100}%` }} />
             </div>
-            {typedText}
-            <span className="cursor-blink" />
-            <div className="mt-3 w-full h-1 bg-cult-border rounded overflow-hidden">
-              <motion.div
-                className="h-full bg-cult-red-bright"
-                initial={{ width: "0%" }}
-                animate={{
-                  width:
-                    typedText.length >= fullLoadingText.length
-                      ? "100%"
-                      : `${(typedText.length / fullLoadingText.length) * 100}%`,
-                }}
-                transition={{ duration: 0.1 }}
-              />
-            </div>
-            {typedText.length >= fullLoadingText.length && (
-              <motion.p
-                className="mt-3 text-cult-text-dim text-xs"
-                animate={{ opacity: [1, 0, 1] }}
-                transition={{ duration: 0.6, repeat: 3 }}
-              >
-                恢复完成。正在加载案件档案……
-              </motion.p>
-            )}
           </motion.div>
         )}
-
         {phase === "info" && (
-          <motion.div
-            key="info"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="text-center max-w-lg px-8"
-          >
-            <motion.div
-              initial={{ y: 10, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              transition={{ delay: 0.3 }}
-              className="mb-6"
-            >
-              <span className="font-mono text-xs text-cult-red-bright border border-cult-red/40 px-3 py-1 rounded">
-                案件编号：CD-2024-1018
-              </span>
+          <motion.div key="i" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="text-center max-w-lg px-8">
+            <motion.div initial={{ y: 10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.3 }} className="mb-6">
+              <span className="inline-block px-4 py-1.5 text-xs border rounded-full" style={{ color: "#c41e3a", borderColor: "rgba(196,30,58,0.4)", fontFamily: "monospace" }}>案件编号：CD-2024-1018</span>
             </motion.div>
-            <motion.p
-              initial={{ y: 10, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              transition={{ delay: 0.8 }}
-              className="font-mono text-sm text-cult-text-bright mb-6 leading-relaxed"
-            >
-              苏静，21岁，四川大学民俗学专业
+            <motion.p initial={{ y: 10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.8 }}
+              className="text-lg mb-2" style={{ color: "#e8d5b7", fontFamily: '"Noto Serif SC", "SimSun", serif' }}>苏静</motion.p>
+            <motion.p initial={{ y: 10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 1.1 }}
+              className="text-sm mb-3" style={{ color: "#b8a894" }}>21岁 · 四川大学民俗学专业</motion.p>
+            <motion.p initial={{ y: 10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 1.5 }}
+              className="text-sm mb-2" style={{ color: "#8b7355" }}>最后出现：宽窄巷子附近 · 2024年10月15日</motion.p>
+            <motion.p initial={{ y: 10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 2.0 }}
+              className="text-xs mt-6 leading-relaxed" style={{ color: "#706050" }}>
+              失踪已超过72小时。她的手机中留下了大量调查笔记。<br />所有线索都指向宽窄巷子深处一家叫雾隐茶馆的地方。
             </motion.p>
-            <motion.p
-              initial={{ y: 10, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              transition={{ delay: 1.3 }}
-              className="font-mono text-sm text-cult-text-dim mb-3"
-            >
-              最后出现：宽窄巷子附近 2024年10月15日
-            </motion.p>
-            <motion.p
-              initial={{ y: 10, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              transition={{ delay: 1.8 }}
-              className="font-mono text-xs text-cult-text-dim/60 mb-8"
-            >
-              失踪已超过72小时。警方调查无实质性进展。
-              <br />
-              她的手机中留下了大量关于一家茶馆的调查笔记。
-            </motion.p>
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ delay: 2.5 }}
-            >
-              <p className="font-mono text-xs text-cult-red-bright/70 mb-4">
-                通过关键词搜索，还原她最后的调查轨迹。
-              </p>
+            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 2.8 }} className="mt-8">
+              <p className="text-xs mb-4" style={{ color: "rgba(196,30,58,0.6)" }}>或许可以先看看这家茶馆的网站。</p>
             </motion.div>
           </motion.div>
         )}
-
         {phase === "ready" && (
-          <motion.div
-            key="ready"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            className="text-center"
-          >
-            <motion.button
-              initial={{ y: 10, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              transition={{ delay: 0.3 }}
+          <motion.div key="r" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-center">
+            <motion.button initial={{ y: 10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.3 }}
               onClick={onDismiss}
-              className="btn-cult text-sm px-8 py-3"
-            >
-              开始调查
+              className="px-8 py-3 text-sm border transition-all hover:scale-105"
+              style={{ color: "#e8d5b7", borderColor: "rgba(196,30,58,0.5)", background: "rgba(139,0,0,0.15)", fontFamily: '"Noto Serif SC", "SimSun", serif' }}>
+              进入雾隐茶馆官网
             </motion.button>
           </motion.div>
         )}
@@ -309,1116 +172,1002 @@ function IntroOverlay({ onDismiss }: { onDismiss: () => void }) {
   );
 }
 
-// ========== 子组件：结局画面 ==========
-
-function EndingOverlay({
-  endingType,
-  onReset,
-}: {
-  endingType: "good" | "bad";
-  onReset: () => void;
-}) {
+// ========== 结局画面 ==========
+function EndingOverlay({ endingType, onReset }: { endingType: "good" | "bad"; onReset: () => void }) {
   const isGood = endingType === "good";
-
   return (
-    <motion.div
-      className="fixed inset-0 z-[100] flex items-center justify-center"
-      style={{
-        background: isGood
-          ? "radial-gradient(ellipse at center, rgba(20,50,20,0.6) 0%, rgba(0,0,0,0.95) 70%)"
-          : "radial-gradient(ellipse at center, rgba(50,10,10,0.6) 0%, rgba(0,0,0,0.95) 70%)",
-      }}
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 1.5 }}
-    >
-      <NoiseOverlay />
-      <ScanLines />
-      <VignetteOverlay />
-
-      {/* 色调叠加 */}
-      <div
-        className="fixed inset-0 pointer-events-none z-[99]"
-        style={{
-          background: isGood
-            ? "radial-gradient(ellipse at center, rgba(34,197,94,0.08) 0%, transparent 60%)"
-            : "radial-gradient(ellipse at center, rgba(220,38,38,0.1) 0%, transparent 60%)",
-        }}
-      />
-
-      <motion.div
-        className="text-center max-w-lg px-8 relative z-[101]"
-        initial={{ opacity: 0, scale: 0.95 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ delay: 0.5, duration: 1 }}
-      >
-        {/* 图标 */}
-        <motion.div
-          initial={{ scale: 0 }}
-          animate={{ scale: 1 }}
-          transition={{ delay: 0.8, type: "spring" }}
-          className="mb-6"
-        >
-          {isGood ? (
-            <CheckCircle className="w-16 h-16 mx-auto text-green-500" />
-          ) : (
-            <AlertTriangle className="w-16 h-16 mx-auto text-cult-red-bright" />
-          )}
+    <motion.div className="fixed inset-0 z-[200] flex items-center justify-center"
+      style={{ background: isGood ? "radial-gradient(ellipse at center, rgba(20,50,20,0.7) 0%, rgba(0,0,0,0.95) 70%)" : "radial-gradient(ellipse at center, rgba(50,10,10,0.7) 0%, rgba(0,0,0,0.95) 70%)" }}
+      initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 2 }}>
+      <motion.div className="text-center max-w-lg px-8 relative z-[201]"
+        initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: 0.8, duration: 1.2 }}>
+        <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ delay: 1.2, type: "spring" }} className="mb-6">
+          {isGood ? <CheckCircle className="w-16 h-16 mx-auto text-green-500" /> : <AlertTriangle className="w-16 h-16 mx-auto" style={{ color: "#c41e3a" }} />}
         </motion.div>
-
-        <motion.h2
-          className={`font-mono text-2xl mb-4 ${
-            isGood ? "text-green-400" : "text-cult-red-bright"
-          }`}
-          initial={{ y: 10, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          transition={{ delay: 1.2 }}
-        >
+        <motion.h2 className="text-2xl mb-4" style={{ color: isGood ? "#4ade80" : "#c41e3a", fontFamily: '"Noto Serif SC", "SimSun", serif' }}
+          initial={{ y: 10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 1.6 }}>
           {isGood ? "调查结束 — 归途" : "调查结束 — 第49号茶客"}
         </motion.h2>
-
-        <motion.p
-          className="font-mono text-sm text-cult-text leading-relaxed mb-4"
-          initial={{ y: 10, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          transition={{ delay: 1.6 }}
-        >
-          {isGood
-            ? "所有失踪者已被找回。苏静在医院苏醒。九筒会主要成员归案。案件的真相终于大白于天下。"
-            : "你已被邀请入局。牌桌上又多了一位茶客。但也许……下一次，结果会不同。"}
+        <motion.p className="text-sm leading-relaxed mb-4" style={{ color: "#c8c0b0" }}
+          initial={{ y: 10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 2.0 }}>
+          {isGood ? "所有失踪者已被找回。苏静在医院苏醒。九筒会主要成员归案。" : "你已被邀请入局。牌桌上又多了一位茶客。"}
         </motion.p>
-
-        <motion.p
-          className="font-mono text-xs text-cult-text-dim mb-8"
-          initial={{ y: 10, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          transition={{ delay: 2 }}
-        >
-          {isGood
-            ? "—— 苏静的最后一条消息：'你找到了我藏在里面的东西。谢谢。'"
-            : "—— '下一个。再试一次。'"}
-        </motion.p>
-
-        <motion.button
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 2.5 }}
-          onClick={onReset}
-          className={`btn-cult text-sm px-6 py-2 flex items-center gap-2 mx-auto ${
-            isGood ? "border-green-500 text-green-400 hover:bg-green-500 hover:text-black" : ""
-          }`}
-        >
-          <RefreshCw className="w-4 h-4" />
-          重新开始
+        <motion.button initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 2.8 }}
+          onClick={onReset} className="px-6 py-2 text-sm border transition-all flex items-center gap-2 mx-auto"
+          style={{ color: isGood ? "#4ade80" : "#c41e3a", borderColor: isGood ? "rgba(74,222,128,0.4)" : "rgba(196,30,58,0.4)", background: "rgba(0,0,0,0.3)" }}>
+          <RefreshCw className="w-4 h-4" /> 重新开始
         </motion.button>
       </motion.div>
     </motion.div>
   );
 }
 
-// ========== 子组件：搜索建议下拉 ==========
+// ========== 各类型搜索结果独立页面 ==========
 
-function SuggestionsDropdown({
-  suggestions,
-  inputText,
-  onSelect,
-  visible,
-}: {
-  suggestions: string[];
-  inputText: string;
-  onSelect: (keyword: string) => void;
-  visible: boolean;
-}) {
-  if (!visible || suggestions.length === 0) return null;
-
+/** 线索按钮 —— 搜索相关关键词 */
+function ClueBar({ clues, onKeywordClick }: { clues: Array<{ text: string; nextKeyword: string; hidden: boolean }>; onKeywordClick: (k: string) => void }) {
+  const visible = clues.filter(c => !c.hidden);
+  if (visible.length === 0) return null;
   return (
-    <motion.div
-      initial={{ opacity: 0, y: -4 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -4 }}
-      className="absolute top-full left-0 right-0 mt-1 bg-cult-surface border border-cult-border rounded-lg shadow-2xl z-50 overflow-hidden"
-    >
-      {suggestions.map((s, i) => {
-        const lowerInput = inputText.toLowerCase();
-        const lowerS = s.toLowerCase();
-        const matchIndex = lowerS.indexOf(lowerInput);
-
-        return (
-          <button
-            key={s}
-            onClick={() => onSelect(s)}
-            className="w-full text-left px-4 py-2.5 font-mono text-sm text-cult-text hover:bg-cult-red/10 hover:text-cult-text-bright transition-colors flex items-center gap-2 border-b border-cult-border/50 last:border-b-0"
-          >
-            <Search className="w-3.5 h-3.5 text-cult-text-dim shrink-0" />
-            {matchIndex >= 0 ? (
-              <span>
-                {s.slice(0, matchIndex)}
-                <span className="text-cult-red-bright font-semibold">
-                  {s.slice(matchIndex, matchIndex + inputText.length)}
-                </span>
-                {s.slice(matchIndex + inputText.length)}
-              </span>
-            ) : (
-              <span>{s}</span>
-            )}
-          </button>
-        );
-      })}
-    </motion.div>
-  );
-}
-
-// ========== 子组件：搜索结果渲染 ==========
-
-function ResultRenderer({
-  result,
-  isDecrypted,
-  isAdminLoggedIn,
-  onDecrypt,
-  onLogin,
-  onClueClick,
-}: {
-  result: SearchResult;
-  isDecrypted: boolean;
-  isAdminLoggedIn: boolean;
-  onDecrypt: (password: string) => void;
-  onLogin: (username: string, password: string) => void;
-  onClueClick: (keyword: string) => void;
-}) {
-  const [passwordInput, setPasswordInput] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-  const [decrypting, setDecrypting] = useState(false);
-
-  const [loginUser, setLoginUser] = useState("");
-  const [loginPass, setLoginPass] = useState("");
-  const [loggingIn, setLoggingIn] = useState(false);
-  const [loginError, setLoginError] = useState("");
-
-  const handleDecrypt = () => {
-    setDecrypting(true);
-    onDecrypt(passwordInput);
-    setTimeout(() => setDecrypting(false), 300);
-  };
-
-  const handleLogin = () => {
-    setLoggingIn(true);
-    setLoginError("");
-    const success = true; // onLogin is called, store handles validation
-    onLogin(loginUser, loginPass);
-    setTimeout(() => {
-      setLoggingIn(false);
-      // check if still not logged in
-    }, 500);
-  };
-
-  const TypeIcon = TYPE_ICONS[result.type];
-  const typeColor = TYPE_COLORS[result.type];
-
-  // ===== 加密类型：密码输入 =====
-  if (result.type === "encrypted" && !isDecrypted) {
-    return (
-      <motion.div
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="text-center py-12 px-6"
-      >
-        <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-cult-red/10 border border-cult-red/30 mb-4">
-          <Lock className="w-8 h-8 text-cult-red-bright" />
-        </div>
-        <h3 className="font-mono text-lg text-cult-text-bright mb-2">
-          {result.title}
-        </h3>
-        {result.meta && (
-          <p className="font-mono text-xs text-cult-text-dim mb-6">{result.meta}</p>
-        )}
-        <div className="font-mono text-sm text-cult-text-dim mb-6 whitespace-pre-wrap text-left max-w-md mx-auto leading-relaxed">
-          {renderMarkdown(result.content)}
-        </div>
-        <div className="flex items-center justify-center gap-2 max-w-xs mx-auto">
-          <div className="relative flex-1">
-            <input
-              type={showPassword ? "text" : "password"}
-              value={passwordInput}
-              onChange={(e) => setPasswordInput(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && handleDecrypt()}
-              placeholder="输入密码……"
-              className="w-full bg-cult-bg border border-cult-border text-cult-text px-3 py-2 pr-9 font-mono text-sm rounded focus:border-cult-red-bright focus:outline-none placeholder:text-cult-text-dim"
-              autoFocus
-            />
-            <button
-              onClick={() => setShowPassword(!showPassword)}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-cult-text-dim hover:text-cult-text"
-            >
-              {showPassword ? (
-                <EyeOff className="w-4 h-4" />
-              ) : (
-                <Eye className="w-4 h-4" />
-              )}
-            </button>
-          </div>
-          <button
-            onClick={handleDecrypt}
-            disabled={!passwordInput.trim() || decrypting}
-            className="btn-cult text-xs px-4 py-2 flex items-center gap-1.5 shrink-0"
-          >
-            <Key className="w-3.5 h-3.5" />
-            {decrypting ? "解密中……" : "解密"}
-          </button>
-        </div>
-      </motion.div>
-    );
-  }
-
-  // ===== 管理后台类型：登录表单 =====
-  if (result.type === "admin" && !isAdminLoggedIn) {
-    return (
-      <motion.div
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="text-center py-12 px-6"
-      >
-        <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-orange-400/10 border border-orange-400/30 mb-4">
-          <Shield className="w-8 h-8 text-orange-400" />
-        </div>
-        <h3 className="font-mono text-lg text-cult-text-bright mb-2">
-          {result.title}
-        </h3>
-        <p className="font-mono text-xs text-cult-text-dim mb-6">
-          需要管理员账号登录
-        </p>
-        <div className="font-mono text-sm text-cult-text-dim mb-6 whitespace-pre-wrap text-left max-w-md mx-auto leading-relaxed">
-          {renderMarkdown(result.content)}
-        </div>
-        <div className="space-y-3 max-w-xs mx-auto">
-          <input
-            type="text"
-            value={loginUser}
-            onChange={(e) => setLoginUser(e.target.value)}
-            placeholder="用户名"
-            className="w-full bg-cult-bg border border-cult-border text-cult-text px-3 py-2 font-mono text-sm rounded focus:border-cult-red-bright focus:outline-none placeholder:text-cult-text-dim"
-          />
-          <input
-            type="password"
-            value={loginPass}
-            onChange={(e) => setLoginPass(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && handleLogin()}
-            placeholder="密码"
-            className="w-full bg-cult-bg border border-cult-border text-cult-text px-3 py-2 font-mono text-sm rounded focus:border-cult-red-bright focus:outline-none placeholder:text-cult-text-dim"
-          />
-          {loginError && (
-            <p className="font-mono text-xs text-cult-red-bright">{loginError}</p>
-          )}
-          <button
-            onClick={handleLogin}
-            disabled={!loginUser.trim() || !loginPass.trim() || loggingIn}
-            className="btn-cult text-sm px-6 py-2 flex items-center gap-2 mx-auto"
-          >
-            <LogIn className="w-4 h-4" />
-            {loggingIn ? "登录中……" : "登录"}
-          </button>
-        </div>
-      </motion.div>
-    );
-  }
-
-  // ===== 里网站类型：权限检查 =====
-  if (result.type === "deep_web" && !isAdminLoggedIn && result.requiresLogin) {
-    return (
-      <motion.div
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="text-center py-16 px-6"
-      >
-        <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-red-500/10 border border-red-500/30 mb-4">
-          <EyeOff className="w-8 h-8 text-red-400" />
-        </div>
-        <h3 className="font-mono text-lg text-cult-text-bright mb-2">
-          访问受限
-        </h3>
-        <p className="font-mono text-sm text-cult-text-dim">
-          请先登录管理后台
-        </p>
-        <p className="font-mono text-xs text-cult-text-dim/60 mt-2">
-          搜索管理后台页面（如 "wuyintea 后台" 或 "管理后台"）并登录
-        </p>
-      </motion.div>
-    );
-  }
-
-  // ===== 正常内容渲染 =====
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="flex flex-col"
-    >
-      {/* 类型特定的内容包装 */}
-      {result.type === "webpage" && <WebpageResult result={result} />}
-      {result.type === "news" && <NewsResult result={result} />}
-      {result.type === "forum" && <ForumResult result={result} />}
-      {result.type === "social" && <SocialResult result={result} />}
-      {result.type === "chat" && <ChatResult result={result} />}
-      {result.type === "photo" && <PhotoResult result={result} />}
-      {result.type === "document" && <DocumentResult result={result} />}
-      {result.type === "terminal" && <TerminalResult result={result} />}
-      {result.type === "full_report" && <FullReportResult result={result} />}
-      {result.type === "deep_web" && <DeepWebResult result={result} />}
-      {(result.type === "admin" || result.type === "encrypted") && (
-        <DecryptedContent result={result} />
-      )}
-
-      {/* 底部线索芯片 */}
-      {result.clues.length > 0 && (
-        <div className="mt-6 pt-4 border-t border-cult-border">
-          <span className="font-mono text-xs text-cult-gold-dim mr-2">线索</span>
-          <div className="flex flex-wrap gap-2 mt-2">
-            {result.clues
-              .filter((c) => !c.hidden)
-              .map((clue, i) => (
-                <motion.button
-                  key={i}
-                  initial={{ opacity: 0, scale: 0.9 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  transition={{ delay: 0.3 + i * 0.1 }}
-                  onClick={() => onClueClick(clue.nextKeyword)}
-                  className="px-3 py-1.5 font-mono text-xs border border-cult-gold/40 text-cult-gold bg-cult-gold/5 rounded hover:bg-cult-gold/15 hover:border-cult-gold/70 transition-all cursor-pointer"
-                >
-                  {clue.text}
-                </motion.button>
-              ))}
-          </div>
-        </div>
-      )}
-
-      {/* 干扰项标识 */}
-      {result.clues.length === 0 && (
-        <div className="mt-4 pt-3 border-t border-cult-border/50">
-          <p className="font-mono text-xs text-cult-text-dim/50 italic text-center">
-            未发现可用的线索
-          </p>
-        </div>
-      )}
-    </motion.div>
-  );
-}
-
-// ========== 各类型结果子组件 ==========
-
-function WebpageResult({ result }: { result: SearchResult }) {
-  return (
-    <div>
-      {/* 模拟浏览器栏 */}
-      <div className="flex items-center gap-2 px-3 py-2 bg-cult-bg/80 border-b border-cult-border rounded-t-lg mb-3">
-        <div className="flex gap-1.5">
-          <div className="w-2.5 h-2.5 rounded-full bg-red-500/50" />
-          <div className="w-2.5 h-2.5 rounded-full bg-amber-400/50" />
-          <div className="w-2.5 h-2.5 rounded-full bg-green-500/50" />
-        </div>
-        <div className="flex-1 mx-3 bg-cult-surface border border-cult-border rounded px-3 py-1 font-mono text-xs text-cult-text-dim truncate">
-          🔒 {result.keyword} — 搜索结果
-        </div>
-      </div>
-      <div className="px-4 pb-4">{renderMarkdown(result.content)}</div>
+    <div className="mt-6 pt-4 flex flex-wrap gap-2" style={{ borderTop: "1px solid #e0d5c5" }}>
+      <span style={{ fontSize: 11, color: "#b8a894" }}>提示：文章中加粗的红字可以点击搜索</span>
     </div>
   );
 }
 
-function NewsResult({ result }: { result: SearchResult }) {
+// --- 新闻 ---
+function NewsResultPage({ result, onKeywordClick, onBack, onSearch }: {
+  result: SearchResult; onKeywordClick: (k: string) => void; onBack: () => void; onSearch: (k: string) => void;
+}) {
   return (
-    <div>
-      {/* 新闻头图占位 */}
-      <div className="relative h-32 bg-gradient-to-b from-cult-red/10 to-cult-surface flex items-center justify-center mb-4 overflow-hidden">
-        <div className="absolute inset-0 opacity-10">
-          <div className="grid grid-cols-8 gap-0.5 w-full h-full">
-            {Array.from({ length: 64 }).map((_, i) => (
-              <div key={i} className="bg-cult-red/30" />
+    <div className="min-h-full" style={{ background: "#f8f6f2" }}>
+      {/* 新闻网站顶栏 */}
+      <div style={{ background: "#fff", borderBottom: "3px solid #c41e3a" }}>
+        <div className="max-w-4xl mx-auto px-4 py-3 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <button onClick={onBack} style={{ color: "#666" }}><ChevronLeft className="w-5 h-5" /></button>
+            <div>
+              <h1 className="text-xl font-bold tracking-wide" style={{ color: "#c41e3a", fontFamily: '"Noto Serif SC", "SimSun", serif' }}>锦城晚报</h1>
+              <p className="text-xs" style={{ color: "#999" }}>成都人的本地新闻</p>
+            </div>
+          </div>
+          <div className="flex gap-4 text-xs" style={{ color: "#999" }}>
+            <span>要闻</span><span>社会</span><span>民生</span><span style={{ color: "#c41e3a", borderBottom: "2px solid #c41e3a" }}>深度</span>
+          </div>
+        </div>
+      </div>
+
+      {/* 新闻文章 */}
+      <div className="max-w-3xl mx-auto px-4 py-8">
+        <div className="mb-4">
+          <span className="text-xs px-2 py-0.5" style={{ background: "#c41e3a", color: "#fff", borderRadius: 2 }}>深度报道</span>
+          {result.meta && <span className="text-xs ml-3" style={{ color: "#999" }}>{result.meta}</span>}
+        </div>
+        <h1 className="text-2xl font-bold mb-6 leading-snug" style={{ color: "#1a1a1a", fontFamily: '"Noto Serif SC", "SimSun", serif' }}>
+          {result.title}
+        </h1>
+        <div className="flex items-center gap-3 mb-6 pb-4" style={{ borderBottom: "1px solid #eee" }}>
+          <div className="w-8 h-8 rounded-full flex items-center justify-center" style={{ background: "#c41e3a", color: "#fff", fontSize: 12 }}>记</div>
+          <div><p className="text-sm font-medium" style={{ color: "#333" }}>本报记者</p><p className="text-xs" style={{ color: "#999" }}>锦城晚报深度报道组</p></div>
+        </div>
+        <div className="text-base leading-loose" style={{ color: "#333", fontFamily: '"Noto Serif SC", "SimSun", "serif"' }}>
+          {renderContent(result.content, onSearch)}
+        </div>
+        <ClueBar clues={result.clues} onKeywordClick={onSearch} />
+      </div>
+    </div>
+  );
+}
+
+// --- 网页 ---
+function WebpageResultPage({ result, onKeywordClick, onBack, onSearch }: {
+  result: SearchResult; onKeywordClick: (k: string) => void; onBack: () => void; onSearch: (k: string) => void;
+}) {
+  return (
+    <div className="min-h-full" style={{ background: "#f5f5f5" }}>
+      {/* 浏览器栏 */}
+      <div className="sticky top-0 z-10" style={{ background: "#fff", borderBottom: "1px solid #ddd" }}>
+        <div className="max-w-4xl mx-auto px-3 py-2 flex items-center gap-2">
+          <button onClick={onBack} style={{ color: "#666" }}><ChevronLeft className="w-4 h-4" /></button>
+          <div className="flex gap-1.5">
+            <div className="w-3 h-3 rounded-full" style={{ background: "#ff5f56" }} />
+            <div className="w-3 h-3 rounded-full" style={{ background: "#ffbd2e" }} />
+            <div className="w-3 h-3 rounded-full" style={{ background: "#27c93f" }} />
+          </div>
+          <div className="flex-1 mx-2 px-3 py-1 rounded-full text-xs flex items-center gap-1" style={{ background: "#f0f0f0", color: "#666" }}>
+            <Globe className="w-3 h-3" /> {result.meta || result.keyword}
+          </div>
+        </div>
+      </div>
+
+      {/* 网页内容 */}
+      <div className="max-w-4xl mx-auto px-6 py-6">
+        <div style={{ background: "#fff", border: "1px solid #e0e0e0", borderRadius: 8, padding: 32 }}>
+          {result.title && <h1 className="text-xl font-bold mb-4" style={{ color: "#1a1a1a", fontFamily: '"Noto Serif SC", "SimSun", serif' }}>{result.title}</h1>}
+          <div className="text-sm leading-loose" style={{ color: "#444", fontFamily: '"Noto Serif SC", "SimSun", "serif"' }}>
+            {renderContent(result.content, onSearch)}
+          </div>
+        </div>
+        <ClueBar clues={result.clues} onKeywordClick={onSearch} />
+      </div>
+    </div>
+  );
+}
+
+// --- 论坛 ---
+function ForumResultPage({ result, onKeywordClick, onBack, onSearch }: {
+  result: SearchResult; onKeywordClick: (k: string) => void; onBack: () => void; onSearch: (k: string) => void;
+}) {
+  return (
+    <div className="min-h-full" style={{ background: "#e8ecf0" }}>
+      {/* 论坛顶部 */}
+      <div style={{ background: "#1a2634", color: "#fff" }}>
+        <div className="max-w-4xl mx-auto px-4 py-2 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <button onClick={onBack} style={{ color: "#8a9ba8" }}><ChevronLeft className="w-4 h-4" /></button>
+            <span className="font-bold text-sm">成都本地论坛</span>
+          </div>
+          <div className="flex gap-3 text-xs" style={{ color: "#8a9ba8" }}>
+            <span>首页</span><span>版块</span><span style={{ color: "#fff" }}>热帖</span>
+          </div>
+        </div>
+      </div>
+
+      {/* 论坛帖子 */}
+      <div className="max-w-4xl mx-auto px-4 py-6">
+        <div style={{ background: "#fff", borderRadius: 4, overflow: "hidden" }}>
+          {/* 帖子标题 */}
+          <div className="px-5 pt-5 pb-3 flex items-start gap-3">
+            <div className="w-10 h-10 rounded-full flex items-center justify-center shrink-0" style={{ background: "#4a90d9", color: "#fff", fontSize: 14, fontWeight: "bold" }}>楼</div>
+            <div className="flex-1 min-w-0">
+              <h1 className="text-lg font-bold mb-1" style={{ color: "#1a1a1a" }}>{result.title}</h1>
+              <div className="flex items-center gap-3 text-xs" style={{ color: "#999" }}>
+                <span>楼主</span>
+                <span>·</span>
+                <span>{result.meta || "发布于今天"}</span>
+                <span>·</span>
+                <span>阅读 3.2k</span>
+                <span>·</span>
+                <span>回复 36</span>
+              </div>
+            </div>
+          </div>
+
+          {/* 主楼内容 */}
+          <div className="px-5 pb-5 text-sm leading-loose" style={{ color: "#333", fontFamily: '"Noto Serif SC", "SimSun", "serif"' }}>
+            {renderContent(result.content, onSearch)}
+          </div>
+
+          {/* 模拟回帖 */}
+          <div style={{ borderTop: "1px solid #eee", background: "#fafafa" }}>
+            {[1, 2].map(i => (
+              <div key={i} className="px-5 py-3 flex gap-3 text-sm" style={{ borderBottom: "1px solid #f0f0f0" }}>
+                <div className="w-8 h-8 rounded-full shrink-0 flex items-center justify-center text-xs" style={{ background: "#e0e0e0", color: "#666" }}>
+                  {String.fromCharCode(64 + i)}
+                </div>
+                <div>
+                  <span className="text-xs" style={{ color: "#999" }}>网友 #{i} · {i}小时前</span>
+                  <p className="mt-1" style={{ color: "#555" }}>{["我也听说了这家茶馆，感觉很神秘啊……","那边晚上确实不太对劲，我都不敢一个人去。"][i - 1]}</p>
+                </div>
+              </div>
             ))}
           </div>
         </div>
-        <Newspaper className="w-8 h-8 text-cult-text-dim/40" />
-      </div>
-      <div className="px-4 pb-4">
-        <h2 className="font-display text-lg text-cult-text-bright mb-2 leading-snug">
-          {result.title}
-        </h2>
-        {result.meta && (
-          <p className="font-mono text-xs text-cult-text-dim mb-3 border-b border-cult-border/50 pb-2">
-            {result.meta}
-          </p>
-        )}
-        {renderMarkdown(result.content)}
+        <ClueBar clues={result.clues} onKeywordClick={onSearch} />
       </div>
     </div>
   );
 }
 
-function ForumResult({ result }: { result: SearchResult }) {
+// --- 社交/小红书 ---
+function SocialResultPage({ result, onKeywordClick, onBack, onSearch }: {
+  result: SearchResult; onKeywordClick: (k: string) => void; onBack: () => void; onSearch: (k: string) => void;
+}) {
   return (
-    <div className="px-4 pb-4">
-      {/* 论坛用户信息 */}
-      <div className="flex items-start gap-3 mb-3 pb-3 border-b border-cult-border/50">
-        <div className="w-10 h-10 rounded-full bg-cult-border flex items-center justify-center shrink-0">
-          <User className="w-5 h-5 text-cult-text-dim" />
+    <div className="min-h-full" style={{ background: "#f5f5f5" }}>
+      {/* 小红书风格顶部 */}
+      <div style={{ background: "#fff", borderBottom: "1px solid #eee" }}>
+        <div className="max-w-xl mx-auto px-4 py-3 flex items-center gap-3">
+          <button onClick={onBack}><ChevronLeft className="w-5 h-5" style={{ color: "#333" }} /></button>
+          <div className="flex-1 flex items-center gap-2 px-3 py-1.5 rounded-full text-xs" style={{ background: "#f5f5f5", color: "#999" }}>
+            <Search className="w-3 h-3" /> 搜索：{result.keyword}
+          </div>
+          <Share2 className="w-5 h-5" style={{ color: "#333" }} />
         </div>
-        <div className="flex-1 min-w-0">
-          <h3 className="font-mono text-base text-cult-text-bright leading-snug">
-            {result.title}
-          </h3>
-          {result.meta && (
-            <p className="font-mono text-xs text-cult-text-dim mt-0.5">{result.meta}</p>
+      </div>
+
+      {/* 小红书内容 */}
+      <div className="max-w-xl mx-auto px-4 py-4">
+        <div style={{ background: "#fff", borderRadius: 12, overflow: "hidden" }}>
+          {/* 用户信息 */}
+          <div className="p-4 flex items-center gap-3">
+            <div className="w-10 h-10 rounded-full shrink-0 flex items-center justify-center" style={{ background: "linear-gradient(135deg, #ff6b6b, #ee5a24)" }}>
+              <Hash className="w-5 h-5" style={{ color: "#fff" }} />
+            </div>
+            <div className="flex-1">
+              <p className="text-sm font-bold" style={{ color: "#333" }}>{result.meta || "小红书用户"}</p>
+              <p className="text-xs" style={{ color: "#999" }}>关注 · 笔记</p>
+            </div>
+            <button className="px-3 py-1 text-xs rounded-full" style={{ border: "1px solid #ff2442", color: "#ff2442" }}>+ 关注</button>
+          </div>
+
+          {/* 笔记标题 */}
+          {result.title && <div className="px-4 pb-2">
+            <h2 className="text-base font-bold" style={{ color: "#333" }}>{result.title}</h2>
+          </div>}
+
+          {/* 笔记内容 */}
+          <div className="px-4 pb-4 text-sm leading-loose" style={{ color: "#333", fontFamily: '"Noto Serif SC", "SimSun", "serif"' }}>
+            {renderContent(result.content, onSearch)}
+          </div>
+
+          {/* 互动栏 */}
+          <div className="px-4 py-3 flex items-center gap-6 text-xs" style={{ color: "#999", borderTop: "1px solid #f5f5f5" }}>
+            <span className="flex items-center gap-1"><Heart className="w-4 h-4" /> 1.2k</span>
+            <span className="flex items-center gap-1"><MessageCircle className="w-4 h-4" /> 89</span>
+            <span className="flex items-center gap-1"><Bookmark className="w-4 h-4" /> 收藏</span>
+          </div>
+        </div>
+        <ClueBar clues={result.clues} onKeywordClick={onSearch} />
+      </div>
+    </div>
+  );
+}
+
+// --- 聊天 ---
+function ChatResultPage({ result, onKeywordClick, onBack, onSearch }: {
+  result: SearchResult; onKeywordClick: (k: string) => void; onBack: () => void; onSearch: (k: string) => void;
+}) {
+  return (
+    <div className="min-h-full flex flex-col" style={{ background: "#ededed" }}>
+      {/* 聊天顶栏 */}
+      <div style={{ background: "#ededed", borderBottom: "1px solid #d9d9d9" }}>
+        <div className="max-w-lg mx-auto px-4 py-2 flex items-center gap-3">
+          <button onClick={onBack}><ChevronLeft className="w-5 h-5" style={{ color: "#333" }} /></button>
+          <div className="w-9 h-9 rounded-full flex items-center justify-center text-xs" style={{ background: "#07c160", color: "#fff" }}>苏</div>
+          <div>
+            <p className="text-sm font-medium" style={{ color: "#333" }}>{result.title || "聊天记录"}</p>
+            <p className="text-xs" style={{ color: "#999" }}>{result.meta || "最后一条语音"}</p>
+          </div>
+        </div>
+      </div>
+
+      {/* 聊天内容 */}
+      <div className="flex-1 max-w-lg mx-auto w-full px-4 py-4">
+        <div className="flex items-center justify-center mb-4">
+          <span className="text-xs px-2 py-0.5 rounded" style={{ background: "#d9d9d9", color: "#999" }}>{result.meta || "2024-10-15 22:47"}</span>
+        </div>
+
+        <div className="flex gap-2 justify-start mb-3">
+          <div className="w-9 h-9 rounded-full shrink-0 flex items-center justify-center text-xs" style={{ background: "#07c160", color: "#fff" }}>苏</div>
+          <div className="max-w-[75%] px-3 py-2 rounded-lg text-sm leading-relaxed" style={{ background: "#fff", color: "#333", borderTopLeftRadius: 2 }}>
+            {renderContent(result.content, onSearch)}
+          </div>
+        </div>
+
+        <ClueBar clues={result.clues} onKeywordClick={onSearch} />
+      </div>
+    </div>
+  );
+}
+
+// --- 文档 ---
+function DocumentResultPage({ result, onKeywordClick, onBack, onSearch }: {
+  result: SearchResult; onKeywordClick: (k: string) => void; onBack: () => void; onSearch: (k: string) => void;
+}) {
+  return (
+    <div className="min-h-full" style={{ background: "#e8e4dd" }}>
+      {/* 文档顶部 */}
+      <div style={{ background: "#fff", borderBottom: "1px solid #ddd" }}>
+        <div className="max-w-4xl mx-auto px-4 py-2 flex items-center gap-3">
+          <button onClick={onBack}><ChevronLeft className="w-4 h-4" style={{ color: "#666" }} /></button>
+          <FileText className="w-4 h-4" style={{ color: "#c41e3a" }} />
+          <span className="text-sm font-medium" style={{ color: "#333" }}>{result.meta || "文档"}</span>
+        </div>
+      </div>
+
+      {/* 文档内容 - 纸张风格 */}
+      <div className="max-w-3xl mx-auto px-4 py-8">
+        <div className="p-8 shadow-lg" style={{ background: "#fffef9", border: "1px solid #e0d8c8", minHeight: "60vh" }}>
+          {/* 官方文件头 */}
+          {result.title && (
+            <div className="text-center mb-8 pb-6" style={{ borderBottom: "2px solid #c41e3a" }}>
+              <h1 className="text-xl font-bold mb-2" style={{ color: "#c41e3a", fontFamily: '"Noto Serif SC", "SimSun", serif' }}>
+                {result.title}
+              </h1>
+              {result.meta && <p className="text-xs" style={{ color: "#999" }}>{result.meta}</p>}
+            </div>
           )}
-        </div>
-      </div>
-      {renderMarkdown(result.content)}
-    </div>
-  );
-}
 
-function SocialResult({ result }: { result: SearchResult }) {
-  return (
-    <div className="px-4 pb-4">
-      {/* 小红书风格 */}
-      <div className="flex items-center gap-2 mb-3">
-        <div className="w-8 h-8 rounded-full bg-gradient-to-br from-pink-400 to-red-500 flex items-center justify-center">
-          <Hash className="w-4 h-4 text-white" />
+          <div className="text-sm leading-loose" style={{ color: "#333", fontFamily: '"Noto Serif SC", "SimSun", "serif"' }}>
+            {renderContent(result.content, onSearch)}
+          </div>
+
+          {/* 模拟印章 */}
+          <div className="flex justify-end mt-12">
+            <div className="w-20 h-20 rounded-full flex items-center justify-center opacity-30" style={{ border: "3px solid #c41e3a", transform: "rotate(-15deg)" }}>
+              <span className="text-xs font-bold" style={{ color: "#c41e3a" }}>归档</span>
+            </div>
+          </div>
         </div>
-        <div>
-          <p className="font-mono text-sm text-cult-text-bright">小红书 · 搜索结果</p>
-          {result.meta && (
-            <p className="font-mono text-xs text-cult-text-dim">{result.meta}</p>
-          )}
-        </div>
-      </div>
-      <div className="bg-cult-bg/50 rounded-lg p-3 border border-cult-border/50">
-        <h3 className="font-mono text-sm text-cult-text-bright mb-2">{result.title}</h3>
-        {renderMarkdown(result.content)}
+        <ClueBar clues={result.clues} onKeywordClick={onSearch} />
       </div>
     </div>
   );
 }
 
-function ChatResult({ result }: { result: SearchResult }) {
+// --- 管理后台 ---
+function AdminResultPage({ result, isLoggedIn, onKeywordClick, onBack, onSearch, onLogin }: {
+  result: SearchResult; isLoggedIn: boolean; onKeywordClick: (k: string) => void;
+  onBack: () => void; onSearch: (k: string) => void;
+  onLogin: (u: string, p: string) => void;
+}) {
+  const [loginUser, setLoginUser] = useState("");
+  const [loginPass, setLoginPass] = useState("");
+
+  if (!isLoggedIn) {
+    return (
+      <div className="min-h-full flex items-center justify-center" style={{ background: "#1a1a2e" }}>
+        <div className="text-center p-12 max-w-sm" style={{ background: "#16213e", borderRadius: 16, border: "1px solid #0f3460" }}>
+          <Shield className="w-12 h-12 mx-auto mb-4" style={{ color: "#e94560" }} />
+          <h2 className="text-lg font-bold mb-2" style={{ color: "#fff" }}>{result.title}</h2>
+          <p className="text-xs mb-6" style={{ color: "#666" }}>需要管理员账号登录</p>
+
+          <div className="text-xs mb-6 text-left leading-relaxed" style={{ color: "#888" }}>
+            {result.content.split("\n").map((l, i) => <p key={i} className="my-0.5">{l}</p>)}
+          </div>
+
+          <div className="space-y-3">
+            <input type="text" value={loginUser} onChange={(e) => setLoginUser(e.target.value)}
+              placeholder="用户名" className="w-full px-3 py-2 text-sm rounded border focus:outline-none"
+              style={{ background: "#0f3460", borderColor: "#1a1a4e", color: "#fff" }} />
+            <input type="password" value={loginPass} onChange={(e) => setLoginPass(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && loginUser && loginPass && onLogin(loginUser, loginPass)}
+              placeholder="密码" className="w-full px-3 py-2 text-sm rounded border focus:outline-none"
+              style={{ background: "#0f3460", borderColor: "#1a1a4e", color: "#fff" }} />
+            <button onClick={() => loginUser && loginPass && onLogin(loginUser, loginPass)}
+              disabled={!loginUser || !loginPass}
+              className="w-full py-2 text-sm rounded font-bold transition-colors disabled:opacity-30"
+              style={{ background: "#e94560", color: "#fff" }}>
+              <LogIn className="w-4 h-4 inline mr-1" /> 登录
+            </button>
+          </div>
+
+          <button onClick={onBack} className="mt-4 text-xs" style={{ color: "#666" }}>← 返回</button>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="px-4 pb-4">
-      <div className="flex items-start gap-3 mb-3">
-        <div className="w-9 h-9 rounded-full bg-green-500/20 border border-green-500/30 flex items-center justify-center shrink-0">
-          <MessageCircle className="w-4 h-4 text-green-400" />
+    <div className="min-h-full flex" style={{ background: "#0a0a1a" }}>
+      {/* 侧栏 */}
+      <div className="w-48 shrink-0 p-4" style={{ background: "#0d0d24", borderRight: "1px solid #1a1a3e" }}>
+        <div className="mb-6 flex items-center gap-2">
+          <Shield className="w-5 h-5" style={{ color: "#e94560" }} />
+          <span className="text-sm font-bold" style={{ color: "#fff" }}>管理后台</span>
         </div>
-        <div className="flex-1">
-          <div className="flex items-center gap-2 mb-0.5">
-            <span className="font-mono text-sm text-cult-text-bright">聊天记录</span>
-            <span className="font-mono text-xs text-cult-text-dim">
-              {result.meta || "2024-10-15 22:47"}
-            </span>
-          </div>
-          <div className="bg-green-500/5 border border-green-500/10 rounded-lg p-3 mt-2">
-            {renderMarkdown(result.content)}
-          </div>
+        <nav className="space-y-1 text-xs" style={{ color: "#666" }}>
+          {["仪表盘", "茶客管理", "牌局排期", "茶砖仓库", "系统日志"].map((item, i) => (
+            <div key={item} className="px-3 py-1.5 rounded cursor-pointer" style={{ background: i === 2 ? "rgba(233,69,96,0.1)" : "transparent", color: i === 2 ? "#e94560" : "#666" }}>
+              {item}
+            </div>
+          ))}
+        </nav>
+      </div>
+
+      {/* 主内容 */}
+      <div className="flex-1 p-6 overflow-auto">
+        <div className="flex items-center gap-3 mb-6">
+          <button onClick={onBack} style={{ color: "#666" }}><ChevronLeft className="w-4 h-4" /></button>
+          <h2 className="text-lg font-bold" style={{ color: "#fff" }}>{result.title}</h2>
         </div>
+        <div className="text-sm leading-loose whitespace-pre-wrap" style={{ color: "#ccc", fontFamily: "monospace" }}>
+          {result.content.split("\n").map((l, i) => <p key={i} className="my-0.5">{l}</p>)}
+        </div>
+        <ClueBar clues={result.clues} onKeywordClick={onSearch} />
       </div>
     </div>
   );
 }
 
-function PhotoResult({ result }: { result: SearchResult }) {
-  return (
-    <div className="px-4 pb-4">
-      <div className="relative aspect-video bg-cult-bg border border-cult-border rounded-lg flex items-center justify-center mb-3 overflow-hidden">
-        <div className="absolute inset-0 bg-gradient-to-br from-cult-red/5 to-purple-500/5" />
-        {result.imageUrl ? (
-          <img
-            src={result.imageUrl}
-            alt={result.title}
-            className="w-full h-full object-cover"
-          />
-        ) : (
-          <div className="text-center">
-            <Image className="w-10 h-10 text-cult-text-dim/30 mx-auto mb-2" />
-            <p className="font-mono text-xs text-cult-text-dim/40">[图片占位]</p>
+// --- 里网站 ---
+function DeepWebResultPage({ result, isLoggedIn, onKeywordClick, onBack, onSearch }: {
+  result: SearchResult; isLoggedIn: boolean; onKeywordClick: (k: string) => void;
+  onBack: () => void; onSearch: (k: string) => void;
+}) {
+  if (!isLoggedIn && result.requiresLogin) {
+    return (
+      <div className="min-h-full flex items-center justify-center" style={{ background: "#000" }}>
+        <div className="text-center p-12">
+          <div className="w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4" style={{ background: "rgba(255,0,0,0.1)", border: "1px solid rgba(255,0,0,0.2)" }}>
+            <EyeOff className="w-8 h-8" style={{ color: "#f44" }} />
           </div>
-        )}
+          <h2 className="text-lg mb-2" style={{ color: "#f44" }}>访问受限</h2>
+          <p className="text-sm mb-1" style={{ color: "#666" }}>请先登录管理后台</p>
+          <p className="text-xs" style={{ color: "#444" }}>搜索"wuyintea 后台"找到管理入口</p>
+          <button onClick={onBack} className="mt-4 text-xs" style={{ color: "#666" }}>← 返回</button>
+        </div>
       </div>
-      <h3 className="font-mono text-sm text-cult-text-bright mb-1">{result.title}</h3>
-      {result.meta && (
-        <p className="font-mono text-xs text-cult-text-dim mb-2">{result.meta}</p>
-      )}
-      {result.content && (
-        <div className="font-mono text-sm text-cult-text-dim italic">
+    );
+  }
+
+  return (
+    <div className="min-h-full" style={{ background: "#000" }}>
+      <div className="max-w-3xl mx-auto px-4 py-6">
+        <div className="flex items-center gap-3 mb-6">
+          <button onClick={onBack} style={{ color: "#666" }}><ChevronLeft className="w-4 h-4" /></button>
+          <div className="flex items-center gap-2" style={{ color: "#f44" }}>
+            <Eye className="w-4 h-4" />
+            <span className="text-xs tracking-widest">DEEP WEB ACCESS</span>
+          </div>
+          {result.meta && <span className="text-xs" style={{ color: "#444" }}>{result.meta}</span>}
+        </div>
+        <div className="p-6 text-sm leading-loose whitespace-pre-wrap font-mono"
+          style={{ background: "#0a0a0a", border: "1px solid #1a1a1a", color: "#c44", borderRadius: 4 }}>
+          {result.content.split("\n").map((l, i) => <p key={i} className="my-0.5">{l}</p>)}
+        </div>
+        <ClueBar clues={result.clues} onKeywordClick={onSearch} />
+      </div>
+    </div>
+  );
+}
+
+// --- 终端 ---
+function TerminalResultPage({ result, onKeywordClick, onBack, onSearch }: {
+  result: SearchResult; onKeywordClick: (k: string) => void; onBack: () => void; onSearch: (k: string) => void;
+}) {
+  return (
+    <div className="min-h-full" style={{ background: "#0c0c0c" }}>
+      <div className="max-w-3xl mx-auto">
+        {/* 终端标题栏 */}
+        <div className="flex items-center gap-2 px-4 py-2" style={{ background: "#1a1a1a", borderBottom: "1px solid #333" }}>
+          <button onClick={onBack} style={{ color: "#666" }}><ChevronLeft className="w-3.5 h-3.5" /></button>
+          <div className="flex gap-1.5">
+            <div className="w-2.5 h-2.5 rounded-full" style={{ background: "#ff5f56" }} />
+            <div className="w-2.5 h-2.5 rounded-full" style={{ background: "#ffbd2e" }} />
+            <div className="w-2.5 h-2.5 rounded-full" style={{ background: "#27c93f" }} />
+          </div>
+          <span className="text-xs ml-2" style={{ color: "#555" }}>terminal — {result.meta || "system"}</span>
+        </div>
+        {/* 终端内容 */}
+        <div className="p-6 text-sm leading-relaxed whitespace-pre-wrap font-mono" style={{ color: "#0f0" }}>
           {result.content}
         </div>
-      )}
-    </div>
-  );
-}
-
-function DocumentResult({ result }: { result: SearchResult }) {
-  return (
-    <div className="px-4 pb-4">
-      <div className="flex items-center gap-2 mb-3 pb-2 border-b border-cult-border/50">
-        <FileText className="w-5 h-5 text-yellow-400" />
-        <h3 className="font-mono text-sm text-cult-text-bright">{result.title}</h3>
-        {result.meta && (
-          <span className="font-mono text-xs text-cult-text-dim ml-auto">{result.meta}</span>
-        )}
       </div>
-      <div className="max-h-[500px] overflow-y-auto pr-2 custom-scrollbar">
-        {renderMarkdown(result.content)}
+      <div className="max-w-3xl mx-auto px-6">
+        <ClueBar clues={result.clues} onKeywordClick={onSearch} />
       </div>
     </div>
   );
 }
 
-function TerminalResult({ result }: { result: SearchResult }) {
+// --- 完整报告 ---
+function FullReportResultPage({ result, onKeywordClick, onBack, onSearch }: {
+  result: SearchResult; onKeywordClick: (k: string) => void; onBack: () => void; onSearch: (k: string) => void;
+}) {
+  const isGood = result.keyword === "曝光";
   return (
-    <div className="bg-black rounded-lg border border-emerald-500/20 overflow-hidden mx-4 mb-4">
-      {/* 终端标题栏 */}
-      <div className="flex items-center gap-2 px-3 py-1.5 bg-cult-bg/80 border-b border-emerald-500/10">
-        <div className="flex gap-1.5">
-          <div className="w-2.5 h-2.5 rounded-full bg-emerald-500/40" />
-          <div className="w-2.5 h-2.5 rounded-full bg-emerald-500/20" />
-          <div className="w-2.5 h-2.5 rounded-full bg-emerald-500/10" />
+    <div className="min-h-full flex items-center justify-center" style={{ background: isGood ? "#0a1a0a" : "#1a0a0a" }}>
+      <div className="max-w-lg px-8 text-center">
+        <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: "spring", delay: 0.3 }} className="mb-6">
+          {isGood ? (
+            <CheckCircle className="w-16 h-16 mx-auto" style={{ color: "#4ade80" }} />
+          ) : (
+            <AlertTriangle className="w-16 h-16 mx-auto" style={{ color: "#c41e3a" }} />
+          )}
+        </motion.div>
+        <div className="text-sm leading-loose whitespace-pre-wrap" style={{ color: isGood ? "#8a8" : "#a88" }}>
+          {result.content.split("\n").map((l, i) => <p key={i} className="my-1">{l}</p>)}
         </div>
-        <span className="font-mono text-[10px] text-emerald-400/50 ml-2">
-          terminal — {result.meta || "system"}
-        </span>
-      </div>
-      {/* 终端内容 */}
-      <div className="p-4 font-mono text-xs text-emerald-400 leading-relaxed whitespace-pre-wrap overflow-x-auto max-h-[500px] overflow-y-auto">
-        {result.content}
+        <ClueBar clues={result.clues} onKeywordClick={onSearch} />
       </div>
     </div>
   );
 }
 
-function FullReportResult({ result }: { result: SearchResult }) {
-  return (
-    <div className="px-4 pb-4">
-      <div className="bg-cult-bg/50 border border-cult-gold/20 rounded-lg p-4">
-        {renderMarkdown(result.content)}
-      </div>
-    </div>
-  );
-}
+// --- 加密文件 ---
+function EncryptedResultPage({ result, isDecrypted, onKeywordClick, onBack, onSearch, onDecrypt }: {
+  result: SearchResult; isDecrypted: boolean; onKeywordClick: (k: string) => void;
+  onBack: () => void; onSearch: (k: string) => void;
+  onDecrypt: (pw: string) => void;
+}) {
+  const [password, setPassword] = useState("");
+  const [showPw, setShowPw] = useState(false);
 
-function DeepWebResult({ result }: { result: SearchResult }) {
-  return (
-    <div className="px-4 pb-4">
-      {/* 深网风格：暗色面板 + 装饰边框 */}
-      <div className="relative border border-red-500/20 rounded-lg overflow-hidden">
-        <div className="absolute top-0 left-0 right-0 h-0.5 bg-gradient-to-r from-transparent via-red-500/40 to-transparent" />
-        <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-gradient-to-r from-transparent via-red-500/40 to-transparent" />
-        <div className="p-4">
-          <div className="flex items-center gap-2 mb-3 text-red-400/60">
-            <Eye className="w-4 h-4" />
-            <span className="font-mono text-xs tracking-widest uppercase">
-              {result.meta || "DEEP WEB ACCESS"}
-            </span>
+  if (!isDecrypted) {
+    return (
+      <div className="min-h-full flex items-center justify-center" style={{ background: "#faf6f0" }}>
+        <div className="text-center p-12 max-w-sm">
+          <Lock className="w-12 h-12 mx-auto mb-4" style={{ color: "#c41e3a" }} />
+          <h2 className="text-lg font-bold mb-2" style={{ color: "#3d2b1f" }}>{result.title}</h2>
+          <div className="text-sm mb-6 leading-relaxed" style={{ color: "#8b7355" }}>
+            {result.content.split("\n").map((l, i) => <p key={i} className="my-1">{l}</p>)}
           </div>
-          <div className="font-mono text-sm text-cult-text leading-relaxed whitespace-pre-wrap max-h-[500px] overflow-y-auto">
-            {result.content}
+          <div className="flex items-center gap-2 max-w-xs mx-auto">
+            <div className="relative flex-1">
+              <input type={showPw ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && password && onDecrypt(password)}
+                placeholder="输入密码……" autoFocus
+                className="w-full px-3 py-2 text-sm border rounded focus:outline-none"
+                style={{ background: "#fff", borderColor: "#d4c5b2", color: "#3d2b1f" }} />
+              <button onClick={() => setShowPw(!showPw)} className="absolute right-2 top-1/2 -translate-y-1/2" style={{ color: "#8b7355" }}>
+                {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+            <button onClick={() => password && onDecrypt(password)} disabled={!password}
+              className="px-4 py-2 text-sm border rounded flex items-center gap-1 shrink-0 disabled:opacity-30"
+              style={{ color: "#c41e3a", borderColor: "#c41e3a" }}>
+              <Key className="w-3.5 h-3.5" /> 解密
+            </button>
           </div>
+          <button onClick={onBack} className="mt-6 text-xs" style={{ color: "#8b7355" }}>← 返回</button>
         </div>
       </div>
+    );
+  }
+
+  // 解密后内容
+  return (
+    <div className="min-h-full" style={{ background: "#faf6f0" }}>
+      <div className="max-w-3xl mx-auto px-4 py-6">
+        <div className="flex items-center gap-3 mb-6">
+          <button onClick={onBack}><ChevronLeft className="w-4 h-4" style={{ color: "#8b7355" }} /></button>
+          <CheckCircle className="w-4 h-4" style={{ color: "#5c8a49" }} />
+          <span className="text-sm" style={{ color: "#5c8a49" }}>已解密</span>
+        </div>
+        <div className="p-8 shadow-lg" style={{ background: "#fffef9", border: "1px solid #e0d8c8" }}>
+          <h1 className="text-xl font-bold mb-6 text-center" style={{ color: "#c41e3a" }}>{result.title}</h1>
+          <div className="text-sm leading-loose" style={{ color: "#333" }}>
+            {renderContent(result.content, onSearch)}
+          </div>
+        </div>
+        <ClueBar clues={result.clues} onKeywordClick={onSearch} />
+      </div>
     </div>
   );
 }
 
-function DecryptedContent({ result }: { result: SearchResult }) {
+// --- 结果分发 ---
+function ResultPageRouter({
+  result, isDecrypted, isAdminLoggedIn,
+  onDecrypt, onLogin, onBack, onSearch,
+}: {
+  result: SearchResult; isDecrypted: boolean; isAdminLoggedIn: boolean;
+  onDecrypt: (pw: string) => void; onLogin: (u: string, p: string) => void;
+  onBack: () => void; onSearch: (k: string) => void;
+}) {
+  const dummy = (k: string) => {};
+
+  switch (result.type) {
+    case "news": return <NewsResultPage result={result} onKeywordClick={dummy} onBack={onBack} onSearch={onSearch} />;
+    case "webpage": return <WebpageResultPage result={result} onKeywordClick={dummy} onBack={onBack} onSearch={onSearch} />;
+    case "forum": return <ForumResultPage result={result} onKeywordClick={dummy} onBack={onBack} onSearch={onSearch} />;
+    case "social": return <SocialResultPage result={result} onKeywordClick={dummy} onBack={onBack} onSearch={onSearch} />;
+    case "chat": return <ChatResultPage result={result} onKeywordClick={dummy} onBack={onBack} onSearch={onSearch} />;
+    case "document": return <DocumentResultPage result={result} onKeywordClick={dummy} onBack={onBack} onSearch={onSearch} />;
+    case "admin": return <AdminResultPage result={result} isLoggedIn={isAdminLoggedIn} onKeywordClick={dummy} onBack={onBack} onSearch={onSearch} onLogin={onLogin} />;
+    case "deep_web": return <DeepWebResultPage result={result} isLoggedIn={isAdminLoggedIn} onKeywordClick={dummy} onBack={onBack} onSearch={onSearch} />;
+    case "terminal": return <TerminalResultPage result={result} onKeywordClick={dummy} onBack={onBack} onSearch={onSearch} />;
+    case "full_report": return <FullReportResultPage result={result} onKeywordClick={dummy} onBack={onBack} onSearch={onSearch} />;
+    case "encrypted": return <EncryptedResultPage result={result} isDecrypted={isDecrypted} onKeywordClick={dummy} onBack={onBack} onSearch={onSearch} onDecrypt={onDecrypt} />;
+    default:
+      return <WebpageResultPage result={result} onKeywordClick={dummy} onBack={onBack} onSearch={onSearch} />;
+  }
+}
+
+// ========== 茶馆网站页面（保持不变） ==========
+function HomePage({ onSearch }: { onSearch: (k: string) => void }) {
   return (
-    <div className="px-4 pb-4">
-      <div className="flex items-center gap-2 mb-3 text-green-400/70">
-        <CheckCircle className="w-4 h-4" />
-        <span className="font-mono text-xs">已解密 / 已登录</span>
+    <div>
+      <div className="relative overflow-hidden mb-12" style={{ background: `linear-gradient(135deg, ${TEA.headerBg} 0%, #5a3a2e 50%, ${TEA.headerBg} 100%)` }}>
+        <div className="absolute inset-0 opacity-10" style={{ backgroundImage: "repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(255,255,255,0.03) 2px, rgba(255,255,255,0.03) 4px)" }} />
+        <div className="max-w-4xl mx-auto px-6 py-20 text-center relative">
+          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 1 }}>
+            <p className="text-sm tracking-[0.3em] mb-4" style={{ color: TEA.gold, fontFamily: '"Noto Serif SC", "SimSun", serif' }}>
+              —— 宽窄巷子 · 隐于市 ——
+            </p>
+            <h1 className="text-5xl mb-4 tracking-wide" style={{ color: TEA.headerText, fontFamily: '"Noto Serif SC", "SimSun", serif' }}>雾隐茶馆</h1>
+            <p className="text-lg mb-8" style={{ color: "#c8a882" }}>茶有道，九为极</p>
+          </motion.div>
+        </div>
       </div>
-      {renderMarkdown(result.content)}
+
+      <div className="max-w-4xl mx-auto px-6 mb-16">
+        <div className="text-center mb-10">
+          <h2 className="text-2xl mb-2" style={{ color: TEA.text, fontFamily: '"Noto Serif SC", "SimSun", serif' }}>精选茶品</h2>
+          <p className="text-sm" style={{ color: TEA.textDim }}>每日限九位客人，每泡由茶艺师亲制</p>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {TEAS.slice(0, 3).map((tea, i) => (
+            <motion.div key={tea.name} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 * i }}
+              className="p-6 rounded-lg border" style={{ background: TEA.card, borderColor: TEA.border }}>
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="text-lg" style={{ color: TEA.text, fontFamily: '"Noto Serif SC", "SimSun", serif' }}>{tea.name}</h3>
+                <span className="text-xs px-2 py-0.5 rounded" style={{ color: TEA.green, background: "rgba(92,138,73,0.1)" }}>{tea.season}</span>
+              </div>
+              <p className="text-sm mb-3 leading-relaxed" style={{ color: TEA.textDim }}>{tea.desc}</p>
+              <p className="text-sm" style={{ color: TEA.accent }}>{tea.price}</p>
+            </motion.div>
+          ))}
+        </div>
+        <div className="text-center mt-6"><button onClick={() => onSearch("查看全部茶品")} className="text-sm inline-flex items-center gap-1" style={{ color: TEA.accent }}>查看全部 9 款茶品 <ChevronRight className="w-4 h-4" /></button></div>
+      </div>
+
+      <div className="max-w-4xl mx-auto px-6 mb-16">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+          {[
+            { icon: Moon, title: "深夜开放", desc: "黄昏开门，天明闭户。成都唯一深夜营业的老茶馆。" },
+            { icon: Coffee, title: "九款茶品", desc: "精选九款中国名茶，每一款都由茶艺师精心冲泡。" },
+            { icon: Coffee, title: "九把老壶", desc: "馆藏九把百年紫砂壶，每把皆有来历。" },
+          ].map((item, i) => (
+            <motion.div key={item.title} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 + i * 0.1 }} className="text-center p-6">
+              <item.icon className="w-8 h-8 mx-auto mb-4" style={{ color: TEA.accent }} />
+              <h3 className="text-lg mb-2" style={{ color: TEA.text, fontFamily: '"Noto Serif SC", "SimSun", serif' }}>{item.title}</h3>
+              <p className="text-sm leading-relaxed" style={{ color: TEA.textDim }}>{item.desc}</p>
+            </motion.div>
+          ))}
+        </div>
+      </div>
+
+      <div className="py-12" style={{ background: TEA.card }}>
+        <div className="max-w-4xl mx-auto px-6">
+          <h2 className="text-2xl mb-8 text-center" style={{ color: TEA.text, fontFamily: '"Noto Serif SC", "SimSun", serif' }}>茶客说</h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {[
+              { text: "藏得很深的一家店。找到了就有福了。", name: "茶客 #03" },
+              { text: "老板人超好，九把紫砂壶每一把都不一样。", name: "茶客 #17" },
+              { text: "必须预约！每天只接待九个人，很难约到。", name: "茶客 #22" },
+              { text: "第一次来就被震撼了……好像来过很多次一样。", name: "茶客 #31" },
+            ].map((r, i) => (
+              <motion.div key={i} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.4 + i * 0.1 }}
+                className="p-5 rounded-lg border" style={{ background: TEA.bg, borderColor: TEA.border }}>
+                <div className="flex gap-1 mb-3">
+                  {Array.from({ length: 5 }).map((_, j) => <Star key={j} className="w-4 h-4" style={{ color: TEA.gold, fill: TEA.gold }} />)}
+                </div>
+                <p className="text-sm mb-3 leading-relaxed" style={{ color: TEA.text }}>"{r.text}"</p>
+                <p className="text-xs" style={{ color: TEA.textDim }}>—— {r.name}</p>
+              </motion.div>
+            ))}
+          </div>
+        </div>
+      </div>
     </div>
+  );
+}
+
+function TeaMenuPage() {
+  return (
+    <div className="max-w-4xl mx-auto">
+      <div className="text-center mb-12"><h1 className="text-3xl mb-3" style={{ color: TEA.text, fontFamily: '"Noto Serif SC", "SimSun", serif' }}>茶单</h1><p className="text-sm" style={{ color: TEA.textDim }}>九款精选，款款用心。每日限量供应。</p></div>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+        {TEAS.map((tea, i) => (
+          <motion.div key={tea.name} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.06 }}
+            className="p-6 rounded-lg border" style={{ background: TEA.card, borderColor: TEA.border }}>
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-lg" style={{ color: TEA.text, fontFamily: '"Noto Serif SC", "SimSun", serif' }}>{tea.name}</h3>
+              <span className="text-xs px-2 py-0.5 rounded" style={{ color: TEA.green, background: "rgba(92,138,73,0.1)" }}>{tea.season}</span>
+            </div>
+            <p className="text-sm mb-4 leading-relaxed" style={{ color: TEA.textDim }}>{tea.desc}</p>
+            <div className="flex items-center justify-between">
+              <span className="text-sm" style={{ color: TEA.accent }}>{tea.price}</span>
+              <span className="text-xs" style={{ color: TEA.textMuted }}>#{String(i + 1).padStart(2, "0")}</span>
+            </div>
+          </motion.div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function AboutPage() {
+  return (
+    <div className="max-w-3xl mx-auto">
+      <div className="text-center mb-12"><h1 className="text-3xl mb-3" style={{ color: TEA.text, fontFamily: '"Noto Serif SC", "SimSun", serif' }}>关于雾隐茶馆</h1><p className="text-sm" style={{ color: TEA.textDim }}>始于1897年 · 成都宽窄巷子</p></div>
+      <div className="space-y-8">
+        <section><h2 className="text-xl mb-4 flex items-center gap-2" style={{ color: TEA.text }}><Leaf className="w-5 h-5" style={{ color: TEA.green }} /> 百年老店</h2><p className="text-sm leading-relaxed" style={{ color: TEA.textDim }}>雾隐茶馆始建于清光绪二十三年（1897年），由陈氏先人创办于成都少城宽窄巷子。最初为川西茶马古道上的歇脚茶铺，后逐渐发展为成都名流雅士聚集之所。百年间虽历经战乱变迁，茶馆始终由陈氏后人代代相传，至今已传至第三代。</p></section>
+        <section><h2 className="text-xl mb-4 flex items-center gap-2" style={{ color: TEA.text }}><Coffee className="w-5 h-5" style={{ color: TEA.accent }} /> 茶道传承</h2><p className="text-sm leading-relaxed" style={{ color: TEA.textDim }}>现任馆主老陈（陈国良）自幼习茶。馆内珍藏九把百年紫砂壶，每把壶底均有九筒标记，为陈氏家族世代相传之宝。</p></section>
+        <section><h2 className="text-xl mb-4 flex items-center gap-2" style={{ color: TEA.text }}><Moon className="w-5 h-5" style={{ color: TEA.gold }} /> 深夜茶席</h2><p className="text-sm leading-relaxed" style={{ color: TEA.textDim }}>黄昏开门，天明闭户。每夜仅限九位客人——这一规矩自建馆以来从未改变。有人说九是极数；也有人说这跟陈家祖上传下来的一种牌戏有关。</p></section>
+        <div className="p-6 rounded-lg border mt-8" style={{ background: TEA.card, borderColor: TEA.border }}><p className="text-sm leading-relaxed italic text-center" style={{ color: TEA.textDim }}>"茶有道，九为极。一壶老茶，等一位懂茶的人。"</p><p className="text-xs text-center mt-2" style={{ color: TEA.textMuted }}>—— 老陈</p></div>
+      </div>
+    </div>
+  );
+}
+
+function VisitPage() {
+  return (
+    <div className="max-w-3xl mx-auto">
+      <div className="text-center mb-12"><h1 className="text-3xl mb-3" style={{ color: TEA.text, fontFamily: '"Noto Serif SC", "SimSun", serif' }}>探访预约</h1><p className="text-sm" style={{ color: TEA.textDim }}>每日限九位客人，请提前预约</p></div>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-10">
+        <div className="p-6 rounded-lg border" style={{ background: TEA.card, borderColor: TEA.border }}><Clock className="w-6 h-6 mb-3" style={{ color: TEA.accent }} /><h3 className="text-lg mb-2" style={{ color: TEA.text }}>营业时间</h3><div className="space-y-2 text-sm" style={{ color: TEA.textDim }}><p>周一至周日</p><p className="text-lg" style={{ color: TEA.text }}>18:00 — 06:00</p><p className="text-xs mt-2" style={{ color: TEA.textMuted }}>深夜营业，天明打烊</p></div></div>
+        <div className="p-6 rounded-lg border" style={{ background: TEA.card, borderColor: TEA.border }}><Coffee className="w-6 h-6 mb-3" style={{ color: TEA.gold }} /><h3 className="text-lg mb-2" style={{ color: TEA.text }}>茶席费用</h3><div className="space-y-2 text-sm" style={{ color: TEA.textDim }}><p>单人茶席：¥298 / 位</p><p>双人品茗：¥568 / 两位</p><p>深夜专场：¥980 / 位</p></div></div>
+      </div>
+      <div className="p-6 rounded-lg border mb-8" style={{ background: TEA.card, borderColor: TEA.border }}><h3 className="text-lg mb-4" style={{ color: TEA.text, fontFamily: '"Noto Serif SC", "SimSun", serif' }}>预约须知</h3><ul className="space-y-3 text-sm" style={{ color: TEA.textDim }}>{["请至少提前一天通过电话或到店预约。","每晚仅接待 9 位茶客，约满即止。","首次到访的客人需由老茶客引荐。","入席后请将手机调至静音，尊重茶道礼仪。","深夜茶席期间，店内可能进行传统牌戏活动。有兴趣者可向馆主咨询。"].map((item, i) => (<li key={i} className="flex items-start gap-2"><span className="mt-0.5 shrink-0" style={{ color: TEA.accent }}>·</span><span>{item}</span></li>))}</ul></div>
+      <div className="text-center"><p className="text-sm" style={{ color: TEA.textDim }}>预约电话：028-8619-XXXX</p></div>
+    </div>
+  );
+}
+
+function ContactPage() {
+  return (
+    <div className="max-w-3xl mx-auto">
+      <div className="text-center mb-12"><h1 className="text-3xl mb-3" style={{ color: TEA.text, fontFamily: '"Noto Serif SC", "SimSun", serif' }}>联系我们</h1><p className="text-sm" style={{ color: TEA.textDim }}>藏于闹市，静候知音</p></div>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10">
+        {[{ icon: MapPin, title: "地址", content: "成都市青羊区宽窄巷子\n西段深处·雾隐茶馆" },{ icon: Phone, title: "电话", content: "028-8619-XXXX\n（每日18:00后接听）" },{ icon: Mail, title: "邮箱", content: "wuyintea@xxxx.com\n（48小时内回复）" }].map((item, i) => (
+          <motion.div key={item.title} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.1 }}
+            className="p-6 rounded-lg border text-center" style={{ background: TEA.card, borderColor: TEA.border }}>
+            <item.icon className="w-6 h-6 mx-auto mb-3" style={{ color: TEA.accent }} />
+            <h3 className="text-lg mb-2" style={{ color: TEA.text, fontFamily: '"Noto Serif SC", "SimSun", serif' }}>{item.title}</h3>
+            <p className="text-sm leading-relaxed whitespace-pre-line" style={{ color: TEA.textDim }}>{item.content}</p>
+          </motion.div>
+        ))}
+      </div>
+      <div className="p-6 rounded-lg border text-center" style={{ background: TEA.card, borderColor: TEA.border }}>
+        <p className="text-sm leading-relaxed mb-4" style={{ color: TEA.textDim }}>宽窄巷子西段深处，有一扇不起眼的木门。门上没有招牌，只有一副对联：</p>
+        <p className="text-lg mb-1" style={{ color: TEA.text, fontFamily: '"Noto Serif SC", "SimSun", serif' }}>雾里看花茶亦醉</p>
+        <p className="text-lg" style={{ color: TEA.text, fontFamily: '"Noto Serif SC", "SimSun", serif' }}>隐于闹市等君来</p>
+        <p className="text-xs mt-6" style={{ color: TEA.textMuted }}>推门进去，就是另一个世界。</p>
+      </div>
+    </div>
+  );
+}
+
+function SiteFooter({ searchCount, onReset }: { searchCount: number; onReset: () => void }) {
+  return (
+    <footer className="mt-auto py-6 border-t" style={{ background: TEA.footer, borderColor: "rgba(255,255,255,0.05)" }}>
+      <div className="max-w-4xl mx-auto px-6">
+        <div className="flex flex-col md:flex-row items-center justify-between gap-4">
+          <div>
+            <p className="text-sm" style={{ color: TEA.footerText, fontFamily: '"Noto Serif SC", "SimSun", serif' }}>雾隐茶馆 © 1897-2024</p>
+            <p className="text-xs mt-1" style={{ color: "rgba(160,144,128,0.5)" }}>成都市青羊区宽窄巷子 · 每日18:00-06:00</p>
+          </div>
+          <div className="flex items-center gap-4">
+            <span className="text-xs" style={{ color: "rgba(160,144,128,0.4)" }}>茶有道 · 九为极</span>
+            {searchCount > 0 && <span className="text-xs" style={{ color: "rgba(196,30,58,0.5)" }}>搜索次数：{searchCount}</span>}
+            {searchCount > 0 && <button onClick={onReset} className="text-xs underline" style={{ color: "rgba(160,144,128,0.4)" }}>重置</button>}
+          </div>
+        </div>
+      </div>
+    </footer>
+  );
+}
+
+// ========== 浮动搜索栏（搜索结果页中使用） ==========
+function FloatingSearchBar({ value, onChange, onSearch, onBackToSite }: {
+  value: string; onChange: (v: string) => void; onSearch: (k: string) => void; onBackToSite: () => void;
+}) {
+  return (
+    <div className="fixed top-0 left-0 right-0 z-50 px-4 py-2 flex items-center gap-2"
+      style={{ background: "rgba(0,0,0,0.85)", backdropFilter: "blur(10px)" }}>
+      <button onClick={onBackToSite} className="text-xs px-2 py-1 rounded flex items-center gap-1 shrink-0"
+        style={{ color: "#ccc", border: "1px solid #444" }}>
+        <ChevronLeft className="w-3 h-3" /> 茶馆
+      </button>
+      <div className="flex-1 flex items-center rounded overflow-hidden" style={{ background: "#1a1a1a", border: "1px solid #333" }}>
+        <Search className="w-3.5 h-3.5 ml-2" style={{ color: "#666" }} />
+        <input type="text" value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && value.trim() && onSearch(value.trim())}
+          placeholder="搜索任何关键词……"
+          className="flex-1 bg-transparent text-xs px-2 py-1.5 focus:outline-none"
+          style={{ color: "#ccc" }} autoComplete="off" spellCheck={false} />
+        <button onClick={() => value.trim() && onSearch(value.trim())}
+          disabled={!value.trim()}
+          className="px-3 py-1.5 text-xs disabled:opacity-30" style={{ color: "#c41e3a" }}>
+          搜索
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ========== 搜索建议 ==========
+function SearchSuggestions({ suggestions, onSelect }: { suggestions: string[]; onSelect: (k: string) => void }) {
+  if (suggestions.length === 0) return null;
+  return (
+    <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }}
+      className="absolute top-full left-0 right-0 mt-1 rounded-lg shadow-2xl z-50 overflow-hidden"
+      style={{ background: TEA.card, border: `1px solid ${TEA.border}` }}>
+      {suggestions.map((s) => (
+        <button key={s} onClick={() => onSelect(s)}
+          className="w-full text-left px-4 py-2.5 text-sm border-b last:border-b-0 flex items-center gap-2 transition-colors"
+          style={{ color: TEA.text, borderColor: TEA.borderLight, fontFamily: '"Noto Serif SC", "SimSun", serif' }}>
+          <Search className="w-3.5 h-3.5 shrink-0" style={{ color: TEA.textDim }} />{s}
+        </button>
+      ))}
+    </motion.div>
   );
 }
 
 // ========== 主组件 ==========
-
 export default function SearchEngine() {
-  // ---- 本地状态 ----
+  type SitePage = "home" | "menu" | "about" | "visit" | "contact" | "result";
+  const [currentPage, setCurrentPage] = useState<SitePage>("home");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [inputText, setInputText] = useState("");
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [suggestionsVisible, setSuggestionsVisible] = useState(false);
-  const [selectedSuggestionIndex, setSelectedSuggestionIndex] = useState(-1);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const searchRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const searchContainerRef = useRef<HTMLDivElement>(null);
 
-  // ---- Store ----
-  const searchKeyword = useGameStore((s) => s.searchKeyword);
-  const searchHistory = useGameStore((s) => s.searchHistory);
-  const currentResultKey = useGameStore((s) => s.currentResult);
-  const clearCurrentResult = useGameStore((s) => s.clearCurrentResult);
-  const setCurrentResult = useGameStore((s) => s.setCurrentResult);
-  const getResult = useGameStore((s) => s.getResult);
-  const gamePhase = useGameStore((s) => s.gamePhase);
-  const searchedCount = useGameStore((s) => s.searchedCount);
-  const dismissIntro = useGameStore((s) => s.dismissIntro);
-  const showIntro = useGameStore((s) => s.showIntro);
-  const showEnding = useGameStore((s) => s.showEnding);
-  const endingType = useGameStore((s) => s.endingType);
-  const resetGame = useGameStore((s) => s.resetGame);
-  const adminLogin = useGameStore((s) => s.adminLogin);
-  const loginAdmin = useGameStore((s) => s.loginAdmin);
-  const decryptedFiles = useGameStore((s) => s.decryptedFiles);
-  const decryptFile = useGameStore((s) => s.decryptFile);
-  const unlockedKeywords = useGameStore((s) => s.unlockedKeywords);
+  const searchKeyword = useGameStore(s => s.searchKeyword);
+  const currentResultKey = useGameStore(s => s.currentResult);
+  const clearCurrentResult = useGameStore(s => s.clearCurrentResult);
+  const getResult = useGameStore(s => s.getResult);
+  const searchedCount = useGameStore(s => s.searchedCount);
+  const dismissIntro = useGameStore(s => s.dismissIntro);
+  const showIntro = useGameStore(s => s.showIntro);
+  const showEnding = useGameStore(s => s.showEnding);
+  const endingType = useGameStore(s => s.endingType);
+  const resetGame = useGameStore(s => s.resetGame);
+  const adminLogin = useGameStore(s => s.adminLogin);
+  const loginAdmin = useGameStore(s => s.loginAdmin);
+  const decryptedFiles = useGameStore(s => s.decryptedFiles);
+  const decryptFile = useGameStore(s => s.decryptFile);
+  const unlockedKeywords = useGameStore(s => s.unlockedKeywords);
 
-  // ---- 派生数据 ----
   const currentResult = currentResultKey ? getResult(currentResultKey) : null;
-  const isDistractor = currentResult ? currentResult.clues.length === 0 : false;
   const isDecrypted = currentResultKey ? decryptedFiles.includes(currentResultKey) : false;
-  const isAdminLoggedIn = adminLogin.isLoggedIn;
 
-  // 建议列表：匹配 unlockedKeywords，首关键词 "苏静" 始终可用
+  // 建议列表
   const allSuggestions = unlockedKeywords.length === 0 ? ["苏静"] : unlockedKeywords;
   const filteredSuggestions = inputText.trim()
-    ? allSuggestions
-        .filter((k) => k.toLowerCase().includes(inputText.toLowerCase().trim()))
-        .slice(0, 5)
+    ? allSuggestions.filter(k => k.toLowerCase().includes(inputText.trim().toLowerCase())).slice(0, 5)
     : [];
 
-  // ---- 处理函数 ----
-
-  const handleSearch = useCallback(
-    (keyword: string) => {
-      const trimmed = keyword.trim();
-      if (!trimmed) return;
-      searchKeyword(trimmed);
-      setInputText("");
-      setSuggestionsVisible(false);
-      setSelectedSuggestionIndex(-1);
-    },
-    [searchKeyword],
-  );
-
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setInputText(e.target.value);
-    setSuggestionsVisible(true);
-    setSelectedSuggestionIndex(-1);
-  };
-
-  const handleInputKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter") {
-      if (
-        suggestionsVisible &&
-        selectedSuggestionIndex >= 0 &&
-        filteredSuggestions[selectedSuggestionIndex]
-      ) {
-        // 选择建议项
-        handleSearch(filteredSuggestions[selectedSuggestionIndex]);
-      } else {
-        // 直接搜索
-        handleSearch(inputText);
-      }
-    } else if (e.key === "ArrowDown" && suggestionsVisible) {
-      e.preventDefault();
-      setSelectedSuggestionIndex((prev) =>
-        prev < filteredSuggestions.length - 1 ? prev + 1 : 0,
-      );
-    } else if (e.key === "ArrowUp" && suggestionsVisible) {
-      e.preventDefault();
-      setSelectedSuggestionIndex((prev) =>
-        prev > 0 ? prev - 1 : filteredSuggestions.length - 1,
-      );
-    } else if (e.key === "Escape") {
-      setSuggestionsVisible(false);
-      setSelectedSuggestionIndex(-1);
-    }
-  };
-
-  const handleSuggestionSelect = (keyword: string) => {
-    handleSearch(keyword);
-  };
-
-  const handleHistoryClick = (keyword: string) => {
-    setCurrentResult(keyword);
+  const handleSearch = (keyword: string) => {
+    const trimmed = keyword.trim();
+    if (!trimmed) return;
+    searchKeyword(trimmed);
     setInputText("");
+    setShowSuggestions(false);
+    setCurrentPage("result");
   };
 
-  const handleClueClick = (keyword: string) => {
+  const searchAndNavigate = useCallback((keyword: string) => {
     handleSearch(keyword);
-  };
-
-  const handleDecrypt = (password: string) => {
-    if (currentResultKey) {
-      decryptFile(currentResultKey, password);
-    }
-  };
-
-  const handleLogin = (username: string, password: string) => {
-    loginAdmin(username, password);
-  };
+  }, [handleSearch]);
 
   const handleReset = () => {
     resetGame();
+    setCurrentPage("home");
     setInputText("");
+    clearCurrentResult();
   };
 
-  // 点击外部关闭建议
   useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (
-        searchContainerRef.current &&
-        !searchContainerRef.current.contains(e.target as Node)
-      ) {
-        setSuggestionsVisible(false);
-      }
+    const handler = (e: MouseEvent) => {
+      if (searchRef.current && !searchRef.current.contains(e.target as Node)) setShowSuggestions(false);
     };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
   }, []);
 
-  // 聚焦输入框快捷键 Ctrl+K
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === "k") {
-        e.preventDefault();
-        inputRef.current?.focus();
-      }
+    const handler = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "k") { e.preventDefault(); inputRef.current?.focus(); }
     };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
   }, []);
 
-  // ---- 渲染 ----
+  const navLinks = [
+    { id: "home" as SitePage, label: "首页" },
+    { id: "menu" as SitePage, label: "茶单" },
+    { id: "about" as SitePage, label: "关于" },
+    { id: "visit" as SitePage, label: "探访" },
+    { id: "contact" as SitePage, label: "联系" },
+  ];
+
+  const isResultPage = currentPage === "result";
 
   return (
-    <div className="h-full w-full bg-cult-bg flex flex-col relative overflow-hidden">
-      <NoiseOverlay />
-      <ScanLines />
-      <VignetteOverlay />
+    <div className="h-full flex flex-col overflow-hidden" style={{ background: TEA.bg }}>
+      <AnimatePresence>{showIntro && <IntroOverlay onDismiss={dismissIntro} />}</AnimatePresence>
+      <AnimatePresence>{showEnding && endingType !== "" && <EndingOverlay endingType={endingType as "good" | "bad"} onReset={handleReset} />}</AnimatePresence>
 
-      {/* ===== Intro 画面 ===== */}
-      <AnimatePresence>
-        {showIntro && <IntroOverlay onDismiss={dismissIntro} />}
-      </AnimatePresence>
-
-      {/* ===== 结局画面 ===== */}
-      <AnimatePresence>
-        {showEnding && endingType !== "" && (
-          <EndingOverlay
-            endingType={endingType as "good" | "bad"}
-            onReset={handleReset}
-          />
-        )}
-      </AnimatePresence>
-
-      {/* ===== 顶栏 ===== */}
-      <header className="h-12 border-b border-cult-border bg-cult-surface/80 backdrop-blur-sm flex items-center px-4 gap-4 shrink-0 z-10">
-        {/* 标题 */}
-        <h1 className="font-mono text-sm text-cult-text-bright whitespace-nowrap">
-          雾隐茶馆 — 关键词搜查引擎
-        </h1>
-
-        {/* 进度条 */}
-        <div className="flex-1 max-w-md mx-auto">
-          <ProgressBar
-            progress={Math.min(
-              100,
-              Math.round((searchHistory.length / 25) * 100),
-            )}
-          />
-        </div>
-
-        {/* 搜索计数 */}
-        <div className="font-mono text-xs text-cult-text-dim whitespace-nowrap flex items-center gap-2">
-          <Search className="w-3.5 h-3.5 text-cult-red-bright" />
-          <span>
-            已搜索{" "}
-            <span className="text-cult-red-bright">{searchedCount}</span> 次
-          </span>
-          {adminLogin.isLoggedIn && (
-            <span className="text-cult-gold text-xs ml-1">
-              · 管理:{adminLogin.username}
-            </span>
-          )}
-        </div>
-      </header>
-
-      {/* ===== 主体区域 ===== */}
-      <div className="flex-1 flex overflow-hidden">
-        {/* ===== 左侧历史侧边栏 ===== */}
-        <AnimatePresence>
-          {sidebarOpen && (
-            <motion.aside
-              initial={{ width: 0, opacity: 0 }}
-              animate={{ width: 240, opacity: 1 }}
-              exit={{ width: 0, opacity: 0 }}
-              transition={{ duration: 0.2 }}
-              className="border-r border-cult-border bg-cult-surface/50 overflow-hidden shrink-0 flex flex-col"
-            >
-              <div className="flex items-center justify-between px-3 py-3 border-b border-cult-border/50">
-                <div className="flex items-center gap-2">
-                  <Clock className="w-4 h-4 text-cult-text-dim" />
-                  <span className="font-mono text-xs text-cult-text">
-                    搜索历史
-                  </span>
-                </div>
-                <span className="font-mono text-xs text-cult-text-dim bg-cult-bg px-1.5 py-0.5 rounded">
-                  {searchHistory.length}
-                </span>
-              </div>
-
-              <div className="flex-1 overflow-y-auto p-2 space-y-1">
-                {searchHistory.length === 0 ? (
-                  <p className="font-mono text-xs text-cult-text-dim/50 text-center py-8 px-2">
-                    暂无搜索记录
-                  </p>
-                ) : (
-                  [...searchHistory].reverse().map((keyword, i) => {
-                    const histResult = getResult(keyword);
-                    const isDist =
-                      histResult && histResult.clues.length === 0;
-                    const isActive = keyword === currentResultKey;
-
-                    return (
-                      <motion.button
-                        key={`${keyword}-${i}`}
-                        initial={{ opacity: 0, x: -10 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        transition={{ delay: i * 0.03 }}
-                        onClick={() => handleHistoryClick(keyword)}
-                        className={`w-full text-left px-2 py-1.5 rounded font-mono text-xs transition-colors flex items-center gap-2 group ${
-                          isActive
-                            ? "bg-cult-red/10 border border-cult-red/20 text-cult-red-bright"
-                            : "text-cult-text-dim hover:bg-cult-bg hover:text-cult-text border border-transparent"
-                        }`}
-                      >
-                        {isDist ? (
-                          <XCircle className="w-3 h-3 text-cult-text-dim/40 shrink-0" />
-                        ) : (
-                          <Search className="w-3 h-3 text-cult-text-dim/60 shrink-0" />
-                        )}
-                        <span className="truncate">{keyword}</span>
-                      </motion.button>
-                    );
-                  })
-                )}
-              </div>
-
-              {/* 收起按钮 */}
-              <button
-                onClick={() => setSidebarOpen(false)}
-                className="border-t border-cult-border/50 py-2 flex items-center justify-center gap-1 font-mono text-xs text-cult-text-dim hover:text-cult-text transition-colors"
-              >
-                <ChevronDown className="w-3 h-3 rotate-90" />
-                收起侧栏
+      {/* 非结果页的网站头部 */}
+      {!isResultPage && (
+        <header className="shrink-0 z-30" style={{ background: TEA.headerBg }}>
+          <div className="max-w-5xl mx-auto px-4 md:px-6">
+            <div className="flex items-center justify-between h-14">
+              <button onClick={() => { setCurrentPage("home"); clearCurrentResult(); }} className="flex items-center gap-2 shrink-0">
+                <Leaf className="w-5 h-5" style={{ color: TEA.gold }} />
+                <span className="text-lg tracking-wide hidden sm:inline" style={{ color: TEA.headerText, fontFamily: '"Noto Serif SC", "SimSun", serif' }}>雾隐茶馆</span>
               </button>
-            </motion.aside>
-          )}
-        </AnimatePresence>
-
-        {/* 侧栏折叠按钮（侧栏收起时显示） */}
-        {!sidebarOpen && (
-          <button
-            onClick={() => setSidebarOpen(true)}
-            className="absolute left-0 top-12 z-20 mt-2 ml-1 p-1.5 rounded bg-cult-surface border border-cult-border text-cult-text-dim hover:text-cult-text transition-colors"
-            title="展开搜索历史"
-          >
-            <ChevronDown className="w-4 h-4 -rotate-90" />
-          </button>
-        )}
-
-        {/* ===== 主内容区 ===== */}
-        <div className="flex-1 flex flex-col overflow-hidden">
-          {/* ---- 搜索输入区域 ---- */}
-          <div className="px-6 pt-10 pb-4 flex flex-col items-center">
-            <motion.div
-              ref={searchContainerRef}
-              className="relative w-full max-w-2xl"
-              initial={{ y: -20, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              transition={{ delay: 0.2 }}
-            >
-              {/* 搜索框 */}
-              <div className="relative group">
-                <div className="absolute inset-0 rounded-lg bg-cult-red/5 opacity-0 group-focus-within:opacity-100 group-focus-within:shadow-[0_0_20px_rgba(196,30,58,0.15)] transition-all duration-300 pointer-events-none" />
-                <div className="relative flex items-center bg-cult-surface border border-cult-border rounded-lg overflow-hidden transition-colors group-focus-within:border-cult-red/50">
-                  <Search className="w-5 h-5 text-cult-text-dim ml-4 shrink-0" />
-                  <input
-                    ref={inputRef}
-                    type="text"
-                    value={inputText}
-                    onChange={handleInputChange}
-                    onKeyDown={handleInputKeyDown}
-                    onFocus={() => {
-                      if (inputText.trim()) setSuggestionsVisible(true);
-                    }}
-                    placeholder="输入关键词搜索……"
-                    className="flex-1 bg-transparent text-cult-text font-mono text-base px-3 py-3.5 placeholder:text-cult-text-dim focus:outline-none"
-                    autoComplete="off"
-                    spellCheck={false}
-                  />
-                  <button
-                    onClick={() => handleSearch(inputText)}
-                    disabled={!inputText.trim()}
-                    className="mr-2 px-4 py-1.5 font-mono text-xs border border-cult-border rounded text-cult-text-dim hover:text-cult-text-bright hover:border-cult-red/50 transition-colors disabled:opacity-30 disabled:cursor-not-allowed shrink-0"
-                  >
-                    搜索
+              <nav className="hidden md:flex items-center gap-1">
+                {navLinks.map(link => (
+                  <button key={link.id} onClick={() => { setCurrentPage(link.id); clearCurrentResult(); }}
+                    className="px-3 py-1.5 text-sm rounded transition-colors"
+                    style={{ color: currentPage === link.id ? TEA.headerText : "rgba(232,213,183,0.6)", background: currentPage === link.id ? "rgba(232,213,183,0.08)" : "transparent" }}>
+                    {link.label}
                   </button>
+                ))}
+              </nav>
+              <div ref={searchRef} className="relative hidden sm:block">
+                <div className="flex items-center rounded-full overflow-hidden border" style={{ borderColor: "rgba(232,213,183,0.15)", background: "rgba(0,0,0,0.2)" }}>
+                  <Search className="w-3.5 h-3.5 ml-3" style={{ color: "rgba(232,213,183,0.4)" }} />
+                  <input ref={inputRef} type="text" value={inputText}
+                    onChange={(e) => { setInputText(e.target.value); setShowSuggestions(true); }}
+                    onKeyDown={(e) => e.key === "Enter" && handleSearch(inputText)}
+                    onFocus={() => { if (inputText.trim()) setShowSuggestions(true); }}
+                    placeholder="站内搜索……" className="w-32 lg:w-44 bg-transparent text-sm px-2 py-1.5 focus:outline-none"
+                    style={{ color: TEA.headerText }} autoComplete="off" spellCheck={false} />
+                  <button onClick={() => handleSearch(inputText)} disabled={!inputText.trim()}
+                    className="px-3 py-1.5 text-xs transition-colors disabled:opacity-30" style={{ color: TEA.headerText }}>搜索</button>
                 </div>
-
-                {/* 建议下拉 */}
-                <AnimatePresence>
-                  <SuggestionsDropdown
-                    suggestions={filteredSuggestions}
-                    inputText={inputText}
-                    onSelect={handleSuggestionSelect}
-                    visible={suggestionsVisible && filteredSuggestions.length > 0}
-                  />
-                </AnimatePresence>
+                <SearchSuggestions suggestions={filteredSuggestions} onSelect={handleSearch} />
               </div>
-
-              {/* 搜索计数提示 */}
-              {searchedCount > 0 && (
-                <p className="text-center font-mono text-xs text-cult-text-dim mt-2">
-                  已搜索 {searchedCount} 次
-                  {searchedCount >= 10 && (
-                    <span className="text-cult-red-bright/70 ml-2">
-                      · 深入调查中……
-                    </span>
-                  )}
-                </p>
-              )}
-              <p className="text-center font-mono text-[10px] text-cult-text-dim/40 mt-1">
-                Ctrl+K 快速聚焦搜索
-              </p>
-            </motion.div>
+              <button onClick={() => setMobileMenuOpen(!mobileMenuOpen)} className="md:hidden p-1.5" style={{ color: TEA.headerText }}>
+                {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+              </button>
+            </div>
           </div>
-
-          {/* ---- 结果 / 空状态区域 ---- */}
-          <div className="flex-1 overflow-y-auto px-6 pb-6">
-            <AnimatePresence mode="wait">
-              {/* 有搜索结果 */}
-              {currentResult ? (
-                <motion.div
-                  key={currentResultKey}
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -10 }}
-                  transition={{ duration: 0.3 }}
-                  className="max-w-3xl mx-auto"
-                >
-                  {/* 结果头部 */}
-                  <div className="flex items-start justify-between mb-4">
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-1">
-                        <span className="font-mono text-xs text-cult-text-dim">
-                          搜索结果
-                        </span>
-                        <span
-                          className={`font-mono text-[10px] px-2 py-0.5 rounded-full border ${TYPE_COLORS[currentResult.type]}`}
-                        >
-                          <span className="inline-flex items-center gap-1">
-                            {(() => {
-                              const Icon = TYPE_ICONS[currentResult.type];
-                              return <Icon className="w-3 h-3" />;
-                            })()}
-                            {TYPE_LABELS[currentResult.type]}
-                          </span>
-                        </span>
-                      </div>
-                      <h2 className="font-mono text-base text-cult-text-bright truncate">
-                        {currentResult.title}
-                      </h2>
-                      {currentResult.meta && (
-                        <p className="font-mono text-xs text-cult-text-dim mt-0.5">
-                          {currentResult.meta}
-                        </p>
-                      )}
+          <AnimatePresence>
+            {mobileMenuOpen && (
+              <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }}
+                className="md:hidden overflow-hidden border-t" style={{ borderColor: "rgba(232,213,183,0.1)" }}>
+                <div className="px-4 py-3 space-y-1">
+                  {navLinks.map(link => (
+                    <button key={link.id} onClick={() => { setCurrentPage(link.id); clearCurrentResult(); setMobileMenuOpen(false); }}
+                      className="w-full text-left px-3 py-2 text-sm rounded block" style={{ color: TEA.headerText }}>{link.label}</button>
+                  ))}
+                  <div className="pt-2 px-2">
+                    <div className="flex items-center rounded border" style={{ borderColor: "rgba(232,213,183,0.15)", background: "rgba(0,0,0,0.2)" }}>
+                      <Search className="w-3.5 h-3.5 ml-2" style={{ color: "rgba(232,213,183,0.4)" }} />
+                      <input type="text" value={inputText} onChange={(e) => setInputText(e.target.value)}
+                        onKeyDown={(e) => e.key === "Enter" && handleSearch(inputText)}
+                        placeholder="站内搜索……" className="flex-1 bg-transparent text-sm px-2 py-1.5 focus:outline-none"
+                        style={{ color: TEA.headerText }} autoComplete="off" />
+                      <button onClick={() => handleSearch(inputText)} className="px-3 py-1.5 text-xs" style={{ color: TEA.headerText }}>搜索</button>
                     </div>
-                    <button
-                      onClick={clearCurrentResult}
-                      className="shrink-0 p-1.5 rounded border border-cult-border text-cult-text-dim hover:text-cult-text hover:border-cult-red/30 transition-colors ml-3"
-                      title="返回"
-                    >
-                      <ArrowLeft className="w-4 h-4" />
-                    </button>
                   </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </header>
+      )}
 
-                  {/* 结果内容 */}
-                  <div className="bg-cult-surface border border-cult-border rounded-lg shadow-lg overflow-hidden">
-                    <ResultRenderer
-                      result={currentResult}
-                      isDecrypted={isDecrypted}
-                      isAdminLoggedIn={isAdminLoggedIn}
-                      onDecrypt={handleDecrypt}
-                      onLogin={handleLogin}
-                      onClueClick={handleClueClick}
-                    />
-                  </div>
-                </motion.div>
-              ) : searchHistory.length > 0 && !currentResultKey ? (
-                /* 有搜索历史但当前无结果展示（刚清除了当前结果） */
-                <motion.div
-                  key="back-to-search"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  className="flex flex-col items-center justify-center py-20 text-center"
-                >
-                  <Search className="w-12 h-12 text-cult-text-dim/20 mb-4" />
-                  <p className="font-mono text-sm text-cult-text-dim mb-2">
-                    已搜索 {searchedCount} 次
-                  </p>
-                  <p className="font-mono text-xs text-cult-text-dim/50">
-                    从左侧历史记录中选择关键词重新查看结果
-                  </p>
-                </motion.div>
-              ) : (
-                /* 空状态：尚未搜索 */
-                <motion.div
-                  key="empty-state"
-                  initial={{ opacity: 0, scale: 0.95 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  transition={{ delay: 0.3 }}
-                  className="flex flex-col items-center justify-center py-16 text-center"
-                >
-                  <motion.div
-                    animate={{ y: [0, -6, 0] }}
-                    transition={{ duration: 3, repeat: Infinity, ease: "easeInOut" }}
-                  >
-                    <Search className="w-16 h-16 text-cult-red-bright/20 mb-6" />
-                  </motion.div>
+      {/* 结果页：浮动搜索栏 */}
+      {isResultPage && (
+        <FloatingSearchBar value={inputText} onChange={setInputText} onSearch={handleSearch} onBackToSite={() => { clearCurrentResult(); setCurrentPage("home"); }} />
+      )}
 
-                  <h2 className="font-mono text-lg text-cult-text-bright mb-3">
-                    输入关键词开始调查
-                  </h2>
-
-                  <p className="font-mono text-sm text-cult-text-dim mb-6 max-w-md leading-relaxed">
-                    苏静在失踪前留下了大量调查记录。
-                    <br />
-                    通过搜索她笔记中的关键词，还原她最后的轨迹。
-                  </p>
-
-                  {/* 初始提示关键词 */}
-                  <div className="mb-4">
-                    <p className="font-mono text-xs text-cult-text-dim/60 mb-2">
-                      试试从她开始：
-                    </p>
-                    <motion.button
-                      onClick={() => handleSearch("苏静")}
-                      className="px-4 py-2 font-mono text-sm border border-cult-red/30 text-cult-red-bright bg-cult-red/5 rounded-lg hover:bg-cult-red/10 hover:border-cult-red/50 transition-all"
-                      whileHover={{ scale: 1.03 }}
-                      whileTap={{ scale: 0.97 }}
-                    >
-                      🔍 苏静
-                    </motion.button>
-                  </div>
-
-                  <p className="font-mono text-xs text-cult-text-dim/40 mt-4">
-                    每一条搜索结果都可能包含新的线索关键词。
-                    <br />
-                    线索会以金色标签形式出现在结果底部。
-                  </p>
-                </motion.div>
-              )}
+      {/* 主体 */}
+      <main className="flex-1 overflow-y-auto" style={{ paddingTop: isResultPage ? 36 : 0 }}>
+        {isResultPage && currentResult ? (
+          <ResultPageRouter
+            result={currentResult} isDecrypted={isDecrypted} isAdminLoggedIn={adminLogin.isLoggedIn}
+            onDecrypt={(pw) => currentResultKey && decryptFile(currentResultKey, pw)}
+            onLogin={(u, p) => loginAdmin(u, p)}
+            onBack={() => { clearCurrentResult(); setCurrentPage("home"); }}
+            onSearch={searchAndNavigate}
+          />
+        ) : isResultPage && !currentResult ? (
+          <div className="min-h-full flex items-center justify-center" style={{ background: "#faf6f0" }}>
+            <div className="text-center">
+              <Search className="w-12 h-12 mx-auto mb-4" style={{ color: TEA.textMuted }} />
+              <p className="text-sm" style={{ color: TEA.textDim }}>未找到相关信息</p>
+              <button onClick={() => { setCurrentPage("home"); clearCurrentResult(); }} className="mt-4 text-xs underline" style={{ color: TEA.accent }}>返回网站</button>
+            </div>
+          </div>
+        ) : (
+          <div className="max-w-5xl mx-auto px-4 md:px-6 py-8 md:py-12">
+            <AnimatePresence mode="wait">
+              <motion.div key={currentPage} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }}>
+                {currentPage === "home" && <HomePage onSearch={handleSearch} />}
+                {currentPage === "menu" && <TeaMenuPage />}
+                {currentPage === "about" && <AboutPage />}
+                {currentPage === "visit" && <VisitPage />}
+                {currentPage === "contact" && <ContactPage />}
+              </motion.div>
             </AnimatePresence>
           </div>
-        </div>
-      </div>
+        )}
+      </main>
+
+      {/* 页脚 */}
+      <SiteFooter searchCount={searchedCount} onReset={handleReset} />
     </div>
   );
 }
